@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { openDb, saveProject, loadProjects, saveSnapshot, loadSnapshots, saveFile, loadFiles, saveRun, loadRuns, saveMeta, loadMeta, DB_VERSION, type StoredSnapshot } from '../../src/services/persistence/db';
+import { openDb, saveProject, loadProjects, saveSnapshot, loadSnapshot, loadSnapshots, saveFile, loadFiles, saveRun, loadRuns, saveMeta, loadMeta, DB_VERSION, type StoredSnapshot } from '../../src/services/persistence/db';
 import { persistProjectState, restoreWorkspace, nextRevision, type ProjectState } from '../../src/services/persistence/projectStore';
 
 /* Workstream B/F: IndexedDB persistence — fake-indexeddb v jsdom prostredí.
@@ -54,6 +54,17 @@ describe('IndexedDB persistence (Workstream B)', () => {
     await expect(saveSnapshot({ ...snap, html: '<p>HACKED</p>' })).rejects.toThrow();
     const loaded = await loadSnapshots(pid);
     expect(loaded[0].html).toBe('<p>ORIG</p>');
+  });
+
+  it('loads one snapshot by id and returns undefined for a missing id', async () => {
+    const snapshot: StoredSnapshot = {
+      id: 's1', projectId: pid, v: 1, prompt: 'p', kind: 'kanban',
+      time: '10:00', html: '<p>Board</p>', pinned: false,
+    };
+    await saveSnapshot(snapshot);
+
+    await expect(loadSnapshot(snapshot.id)).resolves.toEqual(snapshot);
+    await expect(loadSnapshot('missing')).resolves.toBeUndefined();
   });
 
   it('file stale-write protection: stará revízia neprepíše novšiu', async () => {

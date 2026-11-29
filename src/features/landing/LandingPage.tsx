@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../stores/useAppStore';
-import type { AppKind } from '../../lib/templates';
+import { KIND_INFO, type AppKind } from '../../lib/templates';
 import type { QuotaInfo } from '../../services/auth';
 import { Sidebar } from '../../components/Sidebar';
-import { loadProjects, type StoredProject } from '../../services/persistence/db';
+import { loadProjects, loadSnapshot, type StoredProject } from '../../services/persistence/db';
 
 /* VORKEI Workspace landing: 100dvh lock, graphite canvas (#171717), hero 42px, neon composer,
    4 pilulky, 3 dynamické moduly (Projekty, Kredity, Konektory) podľa newUIUX.md. */
@@ -67,6 +67,16 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString('sk-SK');
 }
 
+function projectTypeLabel(kind: string): string | null {
+  switch (kind) {
+    case 'saas': return KIND_INFO.saas.name;
+    case 'kanban': return KIND_INFO.kanban.name;
+    case 'settings': return KIND_INFO.settings.name;
+    case 'dashboard': return KIND_INFO.dashboard.name;
+    default: return null;
+  }
+}
+
 export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   const generate = useStore(s => s.generate);
   const isPublic = useStore(s => s.isPublic);
@@ -80,6 +90,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   const githubAuthState = useStore(s => s.githubAuthState);
   const storeQuota = useStore(s => (s as { quota?: QuotaInfo }).quota);
   const [projects, setProjects] = useState<StoredProject[]>([]);
+  const [projectTypes, setProjectTypes] = useState<Record<string, string>>({});
 
   const PROMPT_DRAFT_KEY = 'vorkei_prompt_draft';
 
@@ -113,9 +124,30 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
 
   useEffect(() => {
     let mounted = true;
-    loadProjects().then(list => {
-      if (mounted) setProjects(list);
-    }).catch(() => {});
+    loadProjects().then(async list => {
+      if (!mounted) return;
+      setProjects(list);
+      const visibleProjectTypes = await Promise.all(list.slice(0, 3).map(async project => {
+        if (!project.liveSnapshotId) return null;
+        try {
+          const snapshot = await loadSnapshot(project.liveSnapshotId);
+          if (!snapshot || snapshot.projectId !== project.id) return null;
+          const label = projectTypeLabel(snapshot.kind);
+          return label ? { projectId: project.id, label } : null;
+        } catch (error) {
+          console.warn('[LandingPage] Nepodarilo sa načítať typ projektu:', error);
+          return null;
+        }
+      }));
+      if (!mounted) return;
+      const types: Record<string, string> = {};
+      for (const item of visibleProjectTypes) {
+        if (item) types[item.projectId] = item.label;
+      }
+      setProjectTypes(types);
+    }).catch(error => {
+      if (mounted) console.warn('[LandingPage] Nepodarilo sa načítať projekty:', error);
+    });
     return () => { mounted = false; };
   }, []);
 
@@ -361,7 +393,9 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
                     type="button"
                     className="proj"
                     onClick={() => handleOpenProject(p.id)}
-                    aria-label={`Otvoriť projekt ${p.title}`}
+                    aria-label={projectTypes[p.id]
+                      ? `Otvoriť projekt ${p.title}, typ ${projectTypes[p.id]}`
+                      : `Otvoriť projekt ${p.title}`}
                   >
                     <div className="thumb" aria-hidden="true">
                       {idx === 0 ? (
@@ -374,7 +408,10 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
                     </div>
                     <div className="proj-text">
                       <div className="proj-name">{p.title}</div>
-                      <div className="proj-meta">{formatRelativeTime(p.updatedAt || p.createdAt)}</div>
+                      <div className="proj-meta">
+                        {projectTypes[p.id] ? `${projectTypes[p.id]} · ` : ''}
+                        {formatRelativeTime(p.updatedAt || p.createdAt)}
+                      </div>
                     </div>
                   </button>
                 ))}
