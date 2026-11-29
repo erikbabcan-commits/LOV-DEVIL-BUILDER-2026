@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { BLUEPRINT_REGISTRY } from '../../src/templates/registry';
 
 const APP_URL = process.env.E2E_APP_URL ?? 'http://localhost:5174';
 const idea = 'Create a modern CRM dashboard with customers, tasks and a sidebar.';
@@ -88,6 +89,38 @@ test('M2.1 positive: HTTP/SSE → review → immutable súbory → editor → re
   await expect(page.locator('#workspaceView')).toBeVisible();
   await expect.poll(() => approvedProject(page,true)).toEqual(before);
   expect(errors).toEqual([]);
+});
+
+test('mobile review: schvaľovacie tlačidlo zostane dostupné nad composerom', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(APP_URL);
+  await expect(page.getByRole('heading', { name: 'Čo chceš postaviť?' })).toBeVisible();
+  await page.evaluate(template => {
+    const store = window.__forgeStore;
+    store.getState().newProject();
+    store.getState().stageTemplate({
+      ...template,
+      files: Array.from({ length: 17 }, (_, index) => ({
+        ...template.files[0],
+        path: `src/generated-${index}.tsx`,
+        content: 'export default function Generated() {}',
+      })),
+    });
+  }, BLUEPRINT_REGISTRY[0]);
+
+  const panel = page.locator('.review-panel');
+  const apply = panel.getByRole('button', { name: 'Použiť zmeny', exact: true });
+  const composer = page.locator('.composer');
+  await expect(panel).toBeVisible();
+  await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect(apply).toBeVisible();
+  const [applyBox, composerBox] = await Promise.all([apply.boundingBox(), composer.boundingBox()]);
+  expect(applyBox).not.toBeNull();
+  expect(composerBox).not.toBeNull();
+  expect(applyBox!.y + applyBox!.height).toBeLessThanOrEqual(composerBox!.y);
+  expect(composerBox!.y + composerBox!.height).toBeLessThanOrEqual(844);
+  await apply.click();
+  await expect.poll(() => page.evaluate(() => window.__forgeStore.getState().pendingReview)).toBeNull();
 });
 
 test('M2.1 cancel: zruší rozpracovanú HTTP odpoveď bez použitia súborov', async ({ page }) => {
