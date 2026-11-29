@@ -247,7 +247,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
               aria-label="Tvoj nápad"
               value={promptDraft}
               onChange={e => setPromptDraft(e.target.value)}
-              placeholder="Ask anything or type @ to add context (alebo: web pre štúdio s ponukou služieb…)"
+              placeholder="Opíš, akú aplikáciu chceš vytvoriť… (napr. web pre štúdio s ponukou služieb)"
               onKeyDown={e => {
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                   e.preventDefault();
