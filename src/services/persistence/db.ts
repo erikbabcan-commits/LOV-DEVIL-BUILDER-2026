@@ -253,6 +253,11 @@ export async function loadSnapshots(projectId: string, name = databaseName): Pro
     rq(t.objectStore('snapshots').index('byProject').getAll(projectId) as IDBRequest<StoredSnapshot[]>), name));
 }
 
+export async function loadSnapshot(id: string, name = databaseName): Promise<StoredSnapshot | undefined> {
+  return guarded(tx(['snapshots'], 'readonly', t =>
+    rq(t.objectStore('snapshots').get(id) as IDBRequest<StoredSnapshot | undefined>), name));
+}
+
 /* ---------- files (revízie chránia proti stale async prepisu) ---------- */
 
 async function saveFileInTransaction(store: IDBObjectStore, file: StoredFile): Promise<boolean> {
