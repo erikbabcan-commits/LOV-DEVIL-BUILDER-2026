@@ -163,10 +163,9 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   }, [promptDraft, checkGitHubAuth]);
 
   const activeQuota = quota || storeQuota;
-  const creditsRemaining = activeQuota ? activeQuota.remaining : 1240;
-  const creditsTotal = activeQuota ? activeQuota.limit : 2000;
-  const creditsUsed = activeQuota ? (activeQuota.limit - activeQuota.remaining) : (2000 - 1240);
-  const creditsPercent = Math.min(100, Math.max(0, Math.round((creditsRemaining / creditsTotal) * 100)));
+  const creditsPercent = activeQuota && activeQuota.limit > 0
+    ? Math.min(100, Math.max(0, Math.round((activeQuota.remaining / activeQuota.limit) * 100)))
+    : 0;
 
   const handleOpenProject = async (projectId: string) => {
     try {
@@ -337,12 +336,19 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
 
               <div className="hp-right">
                 {/* Indikátor rýchlosti / kvóty (Speedometer / Kredity) */}
-                <span className="hp-speedometer-badge" title={`Zostáva ${creditsRemaining} z ${creditsTotal} kreditov`}>
+                <span
+                  className="hp-speedometer-badge"
+                  title={activeQuota
+                    ? `Zostáva ${activeQuota.remaining} z ${activeQuota.limit} kreditov`
+                    : 'Pilot režim'}
+                >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <circle cx="12" cy="12" r="10" />
                     <polyline points="12 6 12 12 16 14" />
                   </svg>
-                  <span className="font-mono hp-credit-val">{creditsRemaining}</span>
+                  <span className="font-mono hp-credit-val">
+                    {activeQuota ? activeQuota.remaining.toLocaleString('sk-SK') : 'Pilot'}
+                  </span>
                 </span>
 
                 {/* Primárne CTA — tlačidlo odoslať */}
@@ -438,13 +444,28 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
               <h2 className="panel-title" id="t-credits">Kredity</h2>
             </div>
             <div className="credits-body">
-              <span className="credits-num">{creditsRemaining.toLocaleString('sk-SK')}</span>
-              <span className="credits-sub">z {creditsTotal.toLocaleString('sk-SK')} kreditov</span>
+              {activeQuota ? (
+                <>
+                  <span className="credits-num">{activeQuota.remaining.toLocaleString('sk-SK')}</span>
+                  <span className="credits-sub">/ {activeQuota.limit.toLocaleString('sk-SK')} kreditov</span>
+                </>
+              ) : (
+                <span className="credits-sub">Pilot režim</span>
+              )}
             </div>
-            <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={creditsTotal} aria-valuenow={creditsRemaining} aria-label="Využité kredity">
-              <div className="bar-fill" style={{ width: `${creditsPercent}%` }} />
-            </div>
-            <p className="credits-note">Obnova: 1. decembra</p>
+            {activeQuota && activeQuota.limit > 0 && (
+              <div
+                className="bar"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={activeQuota.limit}
+                aria-valuenow={activeQuota.remaining}
+                aria-valuetext={`${activeQuota.remaining} z ${activeQuota.limit} kreditov zostáva`}
+                aria-label="Zostávajúce kredity"
+              >
+                <div className="bar-fill" style={{ width: `${creditsPercent}%` }} />
+              </div>
+            )}
           </section>
 
           {/* Modul 3: Konektory */}
