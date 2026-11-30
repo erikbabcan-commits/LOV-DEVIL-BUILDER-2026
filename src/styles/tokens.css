@@ -398,15 +398,15 @@ code, kbd, pre, .font-mono {
 }
 
 .credits-body {
-  margin-top: 10px;
+  margin-top: 6px;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .credits-num {
-  font-size: 28px;
-  line-height: 34px;
+  font-size: 22px;
+  line-height: 26px;
   font-weight: 600;
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
@@ -418,8 +418,8 @@ code, kbd, pre, .font-mono {
   color: var(--text-secondary);
 }
 .bar {
-  margin-top: 12px;
-  height: 6px;
+  margin-top: 8px;
+  height: 3px;
   border-radius: 3px;
   background: var(--surface-hover);
   overflow: hidden;
@@ -430,15 +430,6 @@ code, kbd, pre, .font-mono {
   border-radius: 3px;
   transition: width 0.3s ease;
 }
-.credits-note {
-  margin-top: auto;
-  margin-bottom: 0;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
 .conn-grid {
   margin-top: 8px;
   flex: 1;
