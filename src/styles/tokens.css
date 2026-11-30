@@ -541,3 +541,90 @@ button.conn:hover {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   UI POLISH ELITE: 100dvh Dynamic Viewport & Anti-Slop Ergonomics
+   ========================================================================== */
+html, body, #root {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --ease-elastic: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Studio-grade Template Cards */
+.template-card {
+  transition: transform var(--duration-standard) var(--ease-elastic),
+              border-color var(--duration-standard) ease,
+              box-shadow var(--duration-standard) ease !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--surface) !important;
+  border-radius: 14px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+}
+
+.template-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(74, 222, 128, 0.2) !important;
+}
+
+.template-card h3 {
+  font-weight: 600;
+  color: var(--foreground) !important;
+}
+
+.template-use {
+  min-height: 38px;
+  border-radius: 8px !important;
+  transition: all var(--duration-fast) ease !important;
+}
+
+.template-use:hover:not(:disabled) {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.35) !important;
+}
+
+/* 390px Mobile Viewport Perfect Pixel Alignment */
+@media (max-width: 480px) {
+  .template-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .template-tools {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .template-tools > .field-label {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .template-categories {
+    overflow-x: auto;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap !important;
+  }
+  .template-categories button {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 40px;
+    padding: 0 14px !important;
+  }
+  .mtabs {
+    padding-bottom: max(8px, var(--safe-bottom)) !important;
+  }
+}

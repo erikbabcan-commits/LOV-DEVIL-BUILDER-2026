@@ -14,7 +14,7 @@ import { AI_API_BASE } from './client';
 export type AgentJobClientErrorCode = AgentJobErrorCode | 'network' | 'login_required' | 'unavailable' | (string & {});
 
 export class AgentJobError extends Error {
-  constructor(readonly code: AgentJobClientErrorCode) { super(code); }
+  constructor(readonly code: AgentJobClientErrorCode, readonly status?: number) { super(code); }
 }
 
 /** A typed contract code from the server body wins over the generic status mapping (e.g. 429 too_many_active_jobs ≠ rate_limit). */
@@ -50,7 +50,7 @@ async function call(path: string, signal: AbortSignal, body?: unknown): Promise<
     const code = data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
       ? (data as { error: string }).error
       : 'unavailable';
-    throw new AgentJobError(res.status === 401 ? 'login_required' : res.status === 404 ? 'job_not_found' : res.status === 429 ? 'rate_limit' : code);
+    throw new AgentJobError(res.status === 401 ? 'login_required' : res.status === 404 ? 'job_not_found' : res.status === 429 ? 'rate_limit' : code, res.status);
   }
   return data;
 }
@@ -103,7 +103,8 @@ export async function createAgentJob(
     const code = data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
       ? (data as { error: string }).error
       : 'unavailable';
-    throw new AgentJobError(res.status === 401 ? 'login_required' : contractCode(data) ?? (res.status === 429 ? 'rate_limit' : code));
+    const resolvedCode = contractCode(data) ?? (code !== 'unavailable' ? code : res.status === 429 ? 'rate_limit' : 'unavailable');
+    throw new AgentJobError(res.status === 401 ? 'login_required' : resolvedCode, res.status);
   }
   const parsed = AnyJobCreatedSchema.safeParse(data);
   if (!parsed.success) return null;

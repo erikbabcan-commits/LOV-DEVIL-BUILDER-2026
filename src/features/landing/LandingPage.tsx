@@ -103,7 +103,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
           setPromptDraft(saved);
         }
       }
-    } catch {}
+    } catch { /* ignore unavailable sessionStorage */ }
   }, []);
 
   // Automatické ukladanie rozpracovaného konceptu (debounce 300ms)
@@ -117,7 +117,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
             window.sessionStorage.removeItem(PROMPT_DRAFT_KEY);
           }
         }
-      } catch {}
+      } catch { /* ignore unavailable sessionStorage */ }
     }, 300);
     return () => clearTimeout(timer);
   }, [promptDraft]);
@@ -152,15 +152,16 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
     if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
       void checkGitHubAuth().catch?.(() => {});
     }
-    if (promptDraft && document.activeElement !== inputRef.current && mounted) {
+  }, [checkGitHubAuth]);
+
+  useEffect(() => {
+    if (promptDraft && document.activeElement !== inputRef.current) {
       inputRef.current?.focus();
     }
-    return () => { mounted = false; };
-  }, [promptDraft, checkGitHubAuth]);
+  }, [promptDraft]);
 
   const activeQuota = quota || storeQuota;
   const creditsPercent = activeQuota && activeQuota.limit > 0
@@ -197,7 +198,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         window.sessionStorage.removeItem(PROMPT_DRAFT_KEY);
       }
-    } catch {}
+    } catch { /* ignore unavailable sessionStorage */ }
     const st = useStore.getState();
     if (st.model !== 'Instant Draft') {
       void st.generateWithAi(v, 'auto');
@@ -274,6 +275,7 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
               id="homeInput"
               ref={inputRef}
               rows={2}
+              maxLength={4000}
               className="custom-scrollbar"
               aria-label="Tvoj nápad"
               value={promptDraft}

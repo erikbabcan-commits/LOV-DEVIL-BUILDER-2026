@@ -35,24 +35,19 @@ export function AppShell() {
     if (hideEditor) setAuthState({ state: 'checking' });
     void fetchAuthStatus().then(status => { if (request === authRequest.current.sequence) setAuthState(status); });
   }, []);
-  /* GitHub konektor: po štarte over stav pripojenia (TopBar/ConnectionPanel ho zobrazujú).
-     V testoch (NODE_ENV=test) nefetc — rovnaká konvencia ako LandingPage. */
-  useEffect(() => {
-    if (process.env.NODE_ENV === 'test') return;
-    void useStore.getState().checkGitHubAuth();
-  }, []);
-
   /* OAuth návrat: ?github=connected|error → toast + refresh stavu + vyčistiť URL. */
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get('github');
     if (result !== 'connected' && result !== 'error') return;
     const st = useStore.getState();
     st.toast(result === 'connected' ? 'GitHub účet pripojený' : 'GitHub pripojenie zlyhalo', result === 'connected' ? 'ok' : 'err');
-    if (process.env.NODE_ENV !== 'test') void st.checkGitHubAuth();
+    if (process.env.NODE_ENV !== 'test' && (authState.state === 'authenticated' || authState.state === 'disabled')) {
+      void st.checkGitHubAuth();
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete('github');
     window.history.replaceState(null, '', url.toString());
-  }, []);
+  }, [authState.state]);
 
   /* Stripe Checkout návrat: ?billing=success|cancel → toast + vyčistiť URL. */
   useEffect(() => {
@@ -101,6 +96,12 @@ export function AppShell() {
     void restoreFromDb().then(() => { if (!cancelled) { setReadyAccount(accountKey); void useStore.getState().resumeAgentJob(); } });
     return () => { cancelled = true; };
   }, [accountKey, mayOpenEditor, restoreFromDb]);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'test') return;
+    if (!mayOpenEditor || readyAccount === null || readyAccount !== accountKey) return;
+    void useStore.getState().checkGitHubAuth();
+  }, [mayOpenEditor, readyAccount, accountKey]);
 
   /* Keď server ponúka AI modely a používateľ si ešte nevybral, predvoľ serverový default,
      aby prvé zadanie išlo cez AI agenta a nie cez šablóny Instant Draft. */

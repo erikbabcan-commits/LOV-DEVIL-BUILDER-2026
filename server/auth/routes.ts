@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import type { DbLike } from '../db/pool';
 import type { QuotaStore, Plan } from '../security/quotaStore';
@@ -31,6 +32,19 @@ const CredentialsSchema = z.object({
   email: z.string().min(3).max(254),
   password: z.string().min(8).max(128)
 });
+
+const ForgotPasswordSchema = z.object({
+  email: z.string().min(3).max(254)
+});
+
+const ResetPasswordSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  password: z.string().min(8).max(128)
+});
+
+function hashResetToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 interface UserRow { id: string; email: string; password_hash: string; plan: string; plan_expires_at?: unknown }
 type Query = (sql: string, params: unknown[]) => Promise<{ rows: UserRow[] }>;
@@ -107,6 +121,70 @@ export function authRouter(deps: AuthDeps) {
     if (userId) await logAuth(deps.db, userId, 'logout');
     c.res.headers.append('Set-Cookie', serializeCookie(TOKEN_COOKIE, '', { ...cookieOpts(0), maxAge: 0 }));
     c.res.headers.append('Set-Cookie', serializeCookie(CSRF_COOKIE, '', { ...cookieOpts(0), httpOnly: false, maxAge: 0 }));
+    return c.json({ ok: true });
+  });
+
+  router.post('/api/auth/forgot-password', async (c) => {
+    const parsed = ForgotPasswordSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_email' }, 400);
+    const email = parsed.data.email.trim().toLowerCase();
+    if (!isValidEmail(email)) return c.json({ error: 'invalid_email' }, 400);
+
+    const found = await q('SELECT id, email FROM users WHERE email = $1', [email]);
+    const user = found.rows[0];
+    if (user) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = hashResetToken(rawToken);
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      await deps.db.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id]
+      );
+      await deps.db.query(
+        'INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
+        [crypto.randomUUID(), user.id, tokenHash, expiresAt]
+      );
+
+      const base = (process.env.LOV_APP_URL || 'http://localhost:5173/').replace(/\/$/, '');
+      const resetUrl = `${base}/?reset_token=${rawToken}`;
+      const resendKey = process.env.RESEND_API_KEY?.trim();
+      if (resendKey) {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: process.env.EMAIL_FROM || 'VORKEI <noreply@vorkei.com>',
+            to: [user.email],
+            subject: 'Obnovenie hesla — VORKEI Builder',
+            text: `Požiadal si o obnovenie hesla. Odkaz je platný 30 minút:\n${resetUrl}`
+          })
+        }).catch(() => undefined);
+      } else {
+        console.info(`[Forge Auth] Password reset link for ${user.email}: ${resetUrl}`);
+      }
+    }
+    return c.json({ ok: true });
+  });
+
+  router.post('/api/auth/reset-password', async (c) => {
+    const parsed = ResetPasswordSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_reset_request' }, 400);
+    if (!isStrongEnoughPassword(parsed.data.password)) return c.json({ error: 'weak_password' }, 400);
+
+    const tokenHash = hashResetToken(parsed.data.token);
+    const found = await deps.db.query(
+      'SELECT id, user_id FROM password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()',
+      [tokenHash]
+    ) as { rows: Array<{ id: string; user_id: string }> };
+    const row = found.rows[0];
+    if (!row) return c.json({ error: 'invalid_or_expired_reset_token' }, 400);
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    await deps.db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, row.user_id]);
+    await deps.db.query('UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [row.user_id]);
     return c.json({ ok: true });
   });
 

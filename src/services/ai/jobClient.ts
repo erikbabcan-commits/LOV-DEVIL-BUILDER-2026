@@ -89,9 +89,17 @@ export async function* runAgentJob(input: GenerateInput, signal: AbortSignal, ho
         if (!created) jobsEndpoint = 'missing';
       } catch (error) {
         if (signal.aborted) return;
-        created = null; // network/other failure: fall back to the SSE path (today's behaviour)
-        // No worker on this server: stop trying the durable POST for this session.
-        if (error instanceof AgentJobError && error.code === 'agent_jobs_disabled') jobsEndpoint = 'missing';
+        // Fall back to SSE only when durable jobs are disabled/unavailable or the endpoint is transiently unreachable;
+        // deterministic 4xx rejections (400 bad_request/secret_in_context, 401, 403, 409, 413, 429) must surface directly.
+        const shouldFallback =
+          error instanceof AgentJobError &&
+          (error.code === 'agent_jobs_disabled' ||
+            error.code === 'durable_jobs_unavailable' ||
+            error.code === 'network' ||
+            (error.status !== undefined && error.status >= 500));
+        if (!shouldFallback) throw error;
+        if (error.code === 'agent_jobs_disabled') jobsEndpoint = 'missing';
+        created = null;
       }
     }
     if (signal.aborted) return;
@@ -134,7 +142,7 @@ export async function* runAgentJob(input: GenerateInput, signal: AbortSignal, ho
       throw streamError;
     }
   } finally {
-    if (!usedSse) void sse.return(undefined).catch(() => {});
+    if (!usedSse) void sse?.return?.(undefined)?.catch?.(() => {});
     const c = cache as ReturnType<typeof cacheWriter> | null;
     if (finished || signal.aborted) c?.clear(); else c?.close();
     if (state.transport !== 'failed') report('idle');

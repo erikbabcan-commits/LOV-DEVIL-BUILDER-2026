@@ -30,7 +30,7 @@ const userFixture = {
 beforeEach(() => {
   useStore.getState().newProject();
   vi.mocked(streamAgentEvents).mockReset();
-  try { sessionStorage.clear(); } catch {}
+  try { sessionStorage.clear(); } catch { /* ignore unavailable sessionStorage in test env */ }
   useStore.setState({
     model: 'Instant Draft',
     aiModelId: undefined,

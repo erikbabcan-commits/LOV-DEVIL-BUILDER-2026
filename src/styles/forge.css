@@ -61,7 +61,7 @@
   .btn-ghost:hover{background:var(--bg-hover);color:var(--text)}
 
   /* ============ Top bar ============ */
-  .topbar{height:52px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;
+  .topbar{height:52px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;overflow-x:auto;-webkit-overflow-scrolling:touch;
     gap:10px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--bg-app);
     backdrop-filter:blur(12px);position:relative;z-index:60}
   .tb-group{display:flex;align-items:center;gap:8px;min-width:0}
@@ -948,7 +948,9 @@ button[aria-busy="true"]{cursor:progress}
 .editor-tab [role=tab]{display:flex;gap:6px;align-items:center;color:inherit;background:none;border:0;font:inherit;cursor:pointer;padding:0}
 .cp-save{background:var(--accent)}
 .cp-fallback{min-height:0}
-@media(max-width:760px){.code-pane{flex-direction:column}.code-tree{width:100%;min-width:0;max-height:140px;border-right:0;border-bottom:1px solid var(--border-subtle)}.code-tree-list{display:flex;overflow:auto;padding:4px}.tree-item{width:auto;max-width:230px;flex:none}.code-editor{min-height:0;flex:1}.editor-tab{padding:6px 8px;font-size:11px}}
+@media(max-width:760px){
+  .topbar{position:sticky;top:0;z-index:1000;width:100%;}
+.code-pane{flex-direction:column}.code-tree{width:100%;min-width:0;max-height:140px;border-right:0;border-bottom:1px solid var(--border-subtle)}.code-tree-list{display:flex;overflow:auto;padding:4px}.tree-item{width:auto;max-width:230px;flex:none}.code-editor{min-height:0;flex:1}.editor-tab{padding:6px 8px;font-size:11px}}
 
 /* Restrained product polish: keep the original layout with the VORKEI green identity. */
 :root{--radius:13px;--shadow:0 1px 3px #0003,0 8px 24px #0003}
@@ -1107,6 +1109,8 @@ button[aria-busy="true"]{cursor:progress}
 }
 
 @media(max-width:760px){
+  .topbar{position:sticky;top:0;z-index:1000;width:100%;}
+
   .mobile-only-btn { display: inline-flex !important; }
   .desktop-only { display: none !important; }
   .hide-on-home-mobile { display: none !important; }
@@ -1484,7 +1488,9 @@ button[aria-busy="true"]{cursor:progress}
 .model-backup input{accent-color:var(--accent);flex-shrink:0;margin-top:3px}
 .model-backup small{display:block;color:var(--text-dim);font-size:11px;line-height:1.6;margin-top:8px}
 
-@media(max-width:760px){.topbar>.tb-group:last-child>.model-wrap{margin-right:auto}.model-dropdown{left:0;right:auto}}
+@media(max-width:760px){
+  .topbar{position:sticky;top:0;z-index:1000;width:100%;}
+.topbar>.tb-group:last-child>.model-wrap{margin-right:auto}.model-dropdown{left:0;right:auto}}
 
 /* Proposal review reuses the existing diff palette and compact controls. */
 .proposal-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}

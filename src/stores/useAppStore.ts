@@ -9,6 +9,7 @@ import { buildSaas, buildKanban, buildSettings, buildDashboard, detectKind, KIND
 import { filesFor, filesToHtml, VfsFile } from '../lib/vfs/filesFor';
 import type { AgentEvent, GeneratedFile, Plan } from '../services/ai/types';
 import { AiNotConfiguredError, AiRequestError, NetworkError } from '../services/ai/client';
+import { AgentJobError } from '../services/ai/jobs';
 import { restoreWorkspace, scheduleAutosave, persistProjectState, persistRun, nextRevision } from '../services/persistence/projectStore';
 import type { StoredSnapshot } from '../services/persistence/db';
 import { persistenceScope, saveMeta } from '../services/persistence/db';
@@ -146,7 +147,7 @@ export interface AppState extends JobClientSlice {
   setEdTab: (t: AppState['edTab']) => void;
   setEdFile: (f: string | null) => void;
   startEdEditing: () => void;
-  saveEdFile: (content: string) => void;
+  saveEdFile: (content: string) => Promise<boolean>;
   setTitle: (t: string) => void;
   setTitleEditing: (v: boolean) => void;
   setPromptDraft: (text: string) => void;
@@ -254,16 +255,34 @@ function reviewSnapshot(state: AppState): Snapshot | null {
 function requestContext(state: AppState) {
   const snapshot = reviewSnapshot(state);
   const files = snapshot ? state.vfs[snapshot.id] ?? filesFor(snapshot) : [];
+  const trimmedTitle = state.projectTitle !== 'Nový projekt' ? state.projectTitle.trim().slice(0, 120) : '';
   return {
-    projectTitle: state.projectTitle !== 'Nový projekt' ? state.projectTitle : undefined,
+    projectTitle: trimmedTitle || undefined,
     files: files.map(file => ({ path: file.name, content: file.content })),
     history: state.snapshots.slice(-20).map(snapshot => ({ v: snapshot.v, prompt: snapshot.prompt.slice(0, 300) })),
   };
 }
 
 export function conversationContext(messages:Message[]):ConversationTurn[]{
-  return messages.filter(message=>message.text.trim()&&!message.pending).map(({role,text,reviewPending})=>({role,content:reviewPending?'Návrh bol pripravený na kontrolu; jeho aplikovanie sa tým nepotvrdilo.':text}));
+  return messages
+    .filter(message=>message.text.trim()&&!message.pending)
+    .slice(-512)
+    .map(({role,text,reviewPending})=>({role,content:(reviewPending?'Návrh bol pripravený na kontrolu; jeho aplikovanie sa tým nepotvrdilo.':text).trim().slice(0,4000)}));
 }
+
+const AGENT_JOB_ERROR_MESSAGES: Record<string, string> = {
+  quota_exceeded: 'Vyčerpal si mesačný limit AI úloh. Lokálna práca, Instant Draft a export zostávajú dostupné.',
+  rate_limit: 'Priveľa AI požiadaviek. Počkaj chvíľu a skús to znova.',
+  too_many_active_jobs: 'Práve beží maximálny počet AI úloh. Počkaj na ich dokončenie alebo niektorú zruš.',
+  quota_unavailable: 'Spotrebu AI sa nepodarilo overiť. Skús to znova o chvíľu.',
+  ai_disabled: 'AI generovanie je teraz vypnuté. Môžeš pokračovať v Instant Draft režime.',
+  ai_not_configured: 'AI teraz nie je dostupné — použi Instant Draft mód',
+  login_required: 'Prihlásenie vypršalo. Znovu sa prihlás; lokálna práca zostala zachovaná.',
+  secret_in_context: 'Prompt alebo kontext obsahuje možné prihlasovacie údaje. Odstráň ich pred odoslaním AI.',
+  agent_input_limit: 'Projekt alebo požiadavka prekračuje limit AI vstupu. Zmenši kontext a skús to znova.',
+  bad_request: 'Požiadavku AI sa nepodarilo prijať. Skontroluj prompt a kontext projektu.',
+  invalid_idempotency_key: 'Požiadavku AI sa nepodarilo prijať. Skús to znova.',
+};
 
 /* Local compare-and-apply binding, not an authorization token or cryptographic hash.
    Store the exact serialized content, so no async hashing window or hash collision
@@ -414,7 +433,7 @@ export const useStore = create<AppState>((set, get) => ({
       : '';
     const stackStr = stackLines ? `\nStack trace:\n${stackLines}` : '';
 
-    const fixPrompt = `Oprav nasledujúcu runtime chybu${compStr} v kóde náhľadu:\n"${crash.message}"${stackStr}\nZabezpeč ošetrenie vstupov (null-checks, bezpečné prístupy, platný JSX a syntax).`;
+    const fixPrompt = `Oprav nasledujúcu runtime chybu${compStr} v kóde náhľadu:\n"${crash.message}"${stackStr}\nZabezpeč ošetrenie vstupov (null-checks, bezpečné prístupy, platný JSX a syntax).`.slice(0, 4000);
 
     get().log(`[AI Self-Healing] Spúšťam opravný stream pre chybu: ${crash.message}`, 'warn');
     get().toast(`⚡ Spúšťam AI opravu runtime chyby (${s.model})...`, 'info');
@@ -591,21 +610,26 @@ export const useStore = create<AppState>((set, get) => ({
   setEdFile: f => set({ edFile: f }),
   startEdEditing: () => set({ edEditing: true }),
 
-  saveEdFile: content => {
+  saveEdFile: async content => {
     const s = get();
-    if (s.codeDraftDirty) { s.toast('Najprv ulož alebo zruš koncept v záložke Code.', 'warn'); return; }
+    const scope = persistenceScope();
+    if (scope.databaseName === null || s.workspaceEpoch !== scope.epoch) {
+      s.toast('Účet sa zmenil alebo úložisko je uzamknuté. Zmeny sa neuložili.', 'warn');
+      return false;
+    }
+    if (s.codeDraftDirty) { s.toast('Najprv ulož alebo zruš koncept v záložke Code.', 'warn'); return false; }
     if (s.viewing) {
       set({ edEditing: false });
       get().toast('Read-only — prezeráš historickú verziu. Obnov ju (Obnoviť) pre editáciu.', 'warn');
-      return;
+      return false;
     }
     const snap = s.edSnap();
-    if (!snap) return;
+    if (!snap) return false;
     const files = (s.vfs[snap.id] || filesFor(snap)).map(file => ({ ...file }));
     const fl = files.find(f => f.name === s.edFile) || files[0];
-    if (!fl) return;
+    if (!fl) return false;
     if (s.edFile !== fl.name) set({ edFile: fl.name });
-    if (fl.content === content) { set({ edEditing: false }); return; }
+    if (fl.content === content) { set({ edEditing: false }); return false; }
     fl.content = content;
     fl.modified = true;
     const html = filesToHtml(files);
@@ -619,8 +643,16 @@ export const useStore = create<AppState>((set, get) => ({
       liveId: next.id, liveHtml: html, viewing: null, edEditing: false,
       sandboxHtml: null, sandboxErrors: [], sandboxBuilding: false,
     });
-    void get().persistNow();
-    get().toast('💾 ' + fl.name + ' uložený ako v' + next.v, 'ok');
+    const persisted = await get().persistNow();
+    if (persistenceScope().epoch === scope.epoch && get().projectId === s.projectId) {
+      get().toast(
+        persisted
+          ? '💾 ' + fl.name + ' uložený ako v' + next.v
+          : 'Nová verzia je v pamäti, ale lokálne uloženie zlyhalo.',
+        persisted ? 'ok' : 'warn',
+      );
+    }
+    return persisted;
   },
 
   setTitle: t => set({ projectTitle: t }),
@@ -668,10 +700,22 @@ export const useStore = create<AppState>((set, get) => ({
     if (st.generating) return;
     const text = prompt.trim();
     if (!text) return;
+    if (text.length > 4000) {
+      get().toast('Prompt je príliš dlhý (max 4000 znakov). Skráť ho a skús znova.', 'warn');
+      return;
+    }
     if (st.pendingReview) { get().toast('Najprv schváľ alebo odmietni pripravené zmeny', 'warn'); return; }
     if (st.edEditing || st.codeDraftDirty) { get().toast('Najprv ulož alebo zruš manuálnu úpravu súboru.', 'warn'); return; }
     const base = captureReviewBase(st);
     const context = {...requestContext(st),conversation:conversationContext(st.messages)};
+    if (
+      context.files.length > 40 ||
+      new Set(context.files.map(file => file.path)).size !== context.files.length ||
+      context.files.some(file => file.path.length > 200 || file.content.length > 120_000)
+    ) {
+      get().toast('Projekt prekračuje limit kontextu pre AI (max 40 súborov, 120 KB na súbor).', 'warn');
+      return;
+    }
     get().addMsg('user', text);
     set({ generating: true, mode: 'work' });
     document.body.dataset.mode = 'work';
@@ -771,11 +815,14 @@ export const useStore = create<AppState>((set, get) => ({
       set({ aiConnected: true });
     } catch (e) {
       if (get().aiAbort !== abort) return;
-      if (e instanceof AiNotConfiguredError) {
+      const jobMsg = e instanceof AgentJobError ? (AGENT_JOB_ERROR_MESSAGES[e.code] ?? 'AI úlohu sa nepodarilo dokončiť. Lokálna práca zostala zachovaná.') : null;
+      if (e instanceof AiNotConfiguredError || (e instanceof AgentJobError && e.code === 'ai_not_configured')) {
         set({ aiConnected: false });
         get().toast('AI teraz nie je dostupné — použi Instant Draft mód', 'warn');
       } else if (e instanceof AiRequestError) {
         get().toast(e.message, 'warn');
+      } else if (jobMsg) {
+        get().toast(jobMsg, 'warn');
       } else if (e instanceof NetworkError) {
         set({ aiConnected: false });
         get().toast('AI server teraz nie je dostupný. Skús to znova o chvíľu.', 'warn');
@@ -784,7 +831,7 @@ export const useStore = create<AppState>((set, get) => ({
       } else {
         get().toast('AI generovanie zlyhalo. Lokálna práca zostala zachovaná.', 'err');
       }
-      get().updateMsg(planMsg.id, { text: answerText?answerText+'\n\nOdpoveď sa prerušila a zostala neúplná. Súbory sa nemenili.':e instanceof AiRequestError || e instanceof AiNotConfiguredError || e instanceof NetworkError ? e.message : abort.signal.aborted ? 'AI generovanie bolo zrušené.' : 'AI úlohu sa nepodarilo dokončiť. Lokálna práca zostala zachovaná.', done: true });
+      get().updateMsg(planMsg.id, { text: answerText?answerText+'\n\nOdpoveď sa prerušila a zostala neúplná. Súbory sa nemenili.':e instanceof AiRequestError || e instanceof AiNotConfiguredError || e instanceof NetworkError ? e.message : jobMsg ? jobMsg : abort.signal.aborted ? 'AI generovanie bolo zrušené.' : 'AI úlohu sa nepodarilo dokončiť. Lokálna práca zostala zachovaná.', done: true });
     } finally {
       if (get().aiAbort === abort) {set({ generating: false, aiAbort: null, activeGeneratingFile: null });void get().persistNow();void saveMeta('activeAgentJob', null).catch(() => {});}
     }

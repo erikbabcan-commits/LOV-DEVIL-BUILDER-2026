@@ -267,6 +267,53 @@ githubRouter.get('/api/github/auth', (c) => {
   } as const);
 });
 
+githubRouter.get('/api/github/repos', async (c) => {
+  const found = authenticatedSession(c);
+  if (!found)
+    return c.json({ error: 'Not authenticated. Please connect GitHub first.', errorType: 'auth' } as const, 401);
+
+  const page = Math.max(1, Math.min(100, Number(c.req.query('page') || '1') || 1));
+  const perPage = Math.max(1, Math.min(100, Number(c.req.query('per_page') || '50') || 50));
+  const visibility = c.req.query('visibility') === 'public' ? 'public' : 'all';
+  const url = new URL(`${GITHUB_API}/user/repos`);
+  url.searchParams.set('affiliation', 'owner');
+  url.searchParams.set('visibility', visibility);
+  url.searchParams.set('sort', 'updated');
+  url.searchParams.set('direction', 'desc');
+  url.searchParams.set('page', String(page));
+  url.searchParams.set('per_page', String(perPage));
+
+  const result = await githubApiRequest<Array<{
+    id: number;
+    name: string;
+    full_name: string;
+    private: boolean;
+    html_url: string;
+    default_branch: string | null;
+    updated_at: string | null;
+  }>>(found.session.githubToken, 'GET', url.toString());
+
+  if (!result.ok)
+    return c.json({
+      error: result.status === 403
+        ? 'GitHub denied repository access. Reconnect with repository scope.'
+        : 'Could not load GitHub repositories.',
+      errorType: result.status === 401 ? 'auth' : 'api',
+      status: result.status
+    } as const, result.status === 401 ? 401 : 502);
+
+  const repos = (result.data || []).map(repo => ({
+    id: repo.id,
+    name: repo.name,
+    fullName: repo.full_name,
+    private: repo.private,
+    htmlUrl: repo.html_url,
+    defaultBranch: repo.default_branch,
+    updatedAt: repo.updated_at
+  }));
+  return c.json({ repos, page, hasMore: repos.length === perPage } as const);
+});
+
 githubRouter.get('/api/github/auth/start', (c) => {
   const config = getGitHubConfig();
   if (!config)

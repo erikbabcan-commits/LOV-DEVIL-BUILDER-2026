@@ -55,20 +55,25 @@ async function readJson(response: Response): Promise<unknown> {
   return await response.json().catch(() => ({}));
 }
 
-/** True keď beží BFF bridge (nie JSON fallback). */
-export async function probeBridgeConfigured(signal?: AbortSignal): Promise<boolean> {
+async function probeBridgeMode(signal?: AbortSignal): Promise<'bridge' | 'local' | 'unauthenticated'> {
   try {
     const response = await fetch(apiUrl(`${BRIDGE_ROOT}/status`), {
       credentials: 'include',
       cache: 'no-store',
       signal: signal ?? AbortSignal.timeout(8_000),
     });
-    if (!response.ok) return false;
+    if (response.status === 401) return 'unauthenticated';
+    if (!response.ok) return 'local';
     const body = (await readJson(response)) as { connected?: unknown; configured?: unknown };
-    return typeof body.connected === 'boolean' && body.configured !== false;
+    return typeof body.connected === 'boolean' && body.configured !== false ? 'bridge' : 'local';
   } catch {
-    return false;
+    return 'local';
   }
+}
+
+/** True keď beží BFF bridge (nie JSON fallback). */
+export async function probeBridgeConfigured(signal?: AbortSignal): Promise<boolean> {
+  return (await probeBridgeMode(signal)) === 'bridge';
 }
 
 async function bridgeRequest<T>(
@@ -156,7 +161,18 @@ export async function disconnectGitHub(): Promise<void> {
 
 /** Unified stav pripojenia pre UI (TopBar / ConnectionPanel / Workspace). */
 export async function getGitHubConnection(): Promise<GitHubConnection> {
-  if (await probeBridgeConfigured()) {
+  const mode = await probeBridgeMode();
+  if (mode === 'unauthenticated') {
+    return {
+      mode: 'local',
+      available: false,
+      configured: false,
+      authenticated: false,
+      message: 'Prihlásenie vypršalo.',
+      blocked: false,
+    };
+  }
+  if (mode === 'bridge') {
     try {
       const status = await bridgeStatus();
       return {

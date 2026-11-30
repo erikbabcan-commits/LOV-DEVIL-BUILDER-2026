@@ -139,7 +139,7 @@ export function Workspace() {
           inputRef.current.focus();
           try {
             inputRef.current.setSelectionRange(nextDraft.length, nextDraft.length);
-          } catch {}
+          } catch { /* ignore unsupported selection range */ }
         }
         return;
       }
@@ -327,6 +327,7 @@ export function Workspace() {
               id="promptInput"
               ref={inputRef}
               rows={1}
+              maxLength={4000}
               aria-label="Popíš zmenu"
               value={st.promptDraft}
               onChange={event => st.setPromptDraft(event.target.value)}

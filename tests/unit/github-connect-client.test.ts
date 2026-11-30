@@ -75,6 +75,17 @@ describe('getGitHubConnection', () => {
     const conn = await getGitHubConnection();
     expect(conn).toMatchObject({ mode: 'local', available: false, configured: false, authenticated: false, blocked: true });
   });
+
+  it('401 na /api/github-connect/status nepokračuje na /api/github/status ani /api/github/auth', async () => {
+    const fn = mockFetch((url) => {
+      if (url.includes('/api/github-connect/status')) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      return new Response('unexpected', { status: 500 });
+    });
+    const conn = await getGitHubConnection();
+    expect(conn).toMatchObject({ mode: 'local', available: false, configured: false, authenticated: false });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(String(fn.mock.calls[0][0])).toContain('/api/github-connect/status');
+  });
 });
 
 describe('bridgeRequest error mapping', () => {

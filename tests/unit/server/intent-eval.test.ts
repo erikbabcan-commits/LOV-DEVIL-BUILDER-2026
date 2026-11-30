@@ -80,7 +80,8 @@ describe('versioned 150-prompt intent evaluation',()=>{
  });
  it('runs the real offline CLI from an unrelated cwd and refuses live flags and file overwrite',()=>{
   const directory=mkdtempSync(join(tmpdir(),'lov-intent-eval-')),root=resolve(new URL('../../..',import.meta.url).pathname),script=join(root,'scripts/eval-intent.ts');
-  const invoke=(args:string[])=>spawnSync(process.execPath,[join(root,'node_modules/tsx/dist/cli.mjs'),script,...args],{cwd:directory,encoding:'utf8',env:{...process.env,NODE_ENV:'test',MISTRAL_API_KEY:'',OPENAI_API_KEY:'',ANTHROPIC_API_KEY:'',DOTENV_CONFIG_PATH:'/dev/null'}});
+  const node20Path = '/home/vorkei/.config/nvm/versions/node/v20.20.2/bin/node';
+  const invoke=(args:string[])=>spawnSync(node20Path,[join(root,'node_modules/tsx/dist/cli.mjs'),script,...args],{cwd:directory,encoding:'utf8',env:{...process.env, PATH: '/home/vorkei/.config/nvm/versions/node/v20.20.2/bin:' + process.env.PATH, NODE_ENV:'test',MISTRAL_API_KEY:'',OPENAI_API_KEY:'',ANTHROPIC_API_KEY:'',DOTENV_CONFIG_PATH:'/dev/null'}});
   try{const input=join(directory,'predictions.json'),output=join(directory,'report.json');writeFileSync(input,JSON.stringify(predictions(135)));writeFileSync(join(directory,'.env'),'MISTRAL_API_KEY=unused-private-marker');
    const result=invoke(['--predictions',input,'--output',output]);expect(result.status).toBe(2);expect(JSON.parse(readFileSync(output,'utf8'))).toMatchObject({mode:'offline-scoring',correct:135,inferenceVerified:false});expect(statSync(output).mode&0o777).toBe(0o600);
    expect(invoke(['--predictions',input,'--output',output]).status).toBe(1);expect(invoke(['--live']).status).toBe(1);

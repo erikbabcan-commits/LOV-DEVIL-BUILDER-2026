@@ -71,4 +71,20 @@ describe('verified authentication status', () => {
     expect(restore).not.toHaveBeenCalled();
     expect(fetch.mock.calls.filter(([url]) => url !== '/api/ai-models')).toHaveLength(2);
   }, 20000);
+
+  it('does not probe GitHub status before authentication even outside NODE_ENV=test', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.spyOn(useStore.getState(), 'restoreFromDb').mockResolvedValue(undefined);
+    const checkGh = vi.spyOn(useStore.getState(), 'checkGitHubAuth').mockResolvedValue(undefined);
+    const fetch = vi.fn(async (url: string) => {
+      if (url === '/api/auth/me') return new Response('', { status: 401 });
+      if (url === '/api/auth/google/status') return Response.json({ configured: false, clientId: null });
+      return new Response('', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<AppShell />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Prihlásenie' })).toBeInTheDocument(), { timeout: 10000 });
+    expect(checkGh).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/api/github'))).toBe(false);
+  }, 20000);
 });
