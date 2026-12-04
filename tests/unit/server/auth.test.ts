@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { newDb, type IMemoryDb } from 'pg-mem';
 import { createApp } from '../../../server/index';
 import { dbFromPool, type DbLike } from '../../../server/db/pool';
@@ -219,5 +219,67 @@ describe('auth middleware jednotkovo (cez router vamo call, bez HTTP)', () => {
     /* auth je zapnutý, ale anonymný prístup na /api/auth/me → 401 (router existuje) */
     const me = await app.request('/api/auth/me');
     expect(me.status).toBe(401);
+  });
+});
+
+describe('password reset flow (forgot-password + reset-password)', () => {
+  let db: DbLike;
+  beforeEach(async () => {
+    const m = memDb();
+    db = m.db;
+    await applyMigrations(db);
+  });
+
+  it('validates email, avoids enumeration, and issues a single-use reset token', async () => {
+    const app = authApp(db);
+    expect((await post(app, '/api/auth/forgot-password', { email: 'not-an-email' })).status).toBe(400);
+    expect((await post(app, '/api/auth/forgot-password', { email: 'unknown@example.com' })).status).toBe(200);
+
+    await post(app, '/api/auth/register', { email: 'reset@example.com', password: 'oldpassword123' });
+
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const forgotRes = await post(app, '/api/auth/forgot-password', { email: 'reset@example.com' });
+    expect(forgotRes.status).toBe(200);
+
+    const logLine = infoSpy.mock.calls.flat().find(arg => typeof arg === 'string' && arg.includes('reset_token=')) as string | undefined;
+    infoSpy.mockRestore();
+    expect(logLine).toBeDefined();
+    const rawToken = /reset_token=([a-f0-9]+)/.exec(logLine!)?.[1];
+    expect(rawToken).toBeTruthy();
+
+    // Weak password rejected
+    const weakRes = await post(app, '/api/auth/reset-password', { token: rawToken, password: 'short' });
+    expect(weakRes.status).toBe(400);
+
+    // Valid reset succeeds
+    const resetRes = await post(app, '/api/auth/reset-password', { token: rawToken, password: 'newpassword123' });
+    expect(resetRes.status).toBe(200);
+
+    // Old password fails, new password succeeds
+    expect((await post(app, '/api/auth/login', { email: 'reset@example.com', password: 'oldpassword123' })).status).toBe(401);
+    expect((await post(app, '/api/auth/login', { email: 'reset@example.com', password: 'newpassword123' })).status).toBe(200);
+
+    // Token is single-use: reusing it fails
+    const reuseRes = await post(app, '/api/auth/reset-password', { token: rawToken, password: 'anotherpassword123' });
+    expect(reuseRes.status).toBe(400);
+    expect((await reuseRes.json()).error).toBe('invalid_or_expired_reset_token');
+  });
+
+  it('rejects expired reset tokens', async () => {
+    const app = authApp(db);
+    await post(app, '/api/auth/register', { email: 'expired@example.com', password: 'oldpassword123' });
+
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    await post(app, '/api/auth/forgot-password', { email: 'expired@example.com' });
+    const logLine = infoSpy.mock.calls.flat().find(arg => typeof arg === 'string' && arg.includes('reset_token=')) as string | undefined;
+    infoSpy.mockRestore();
+    const rawToken = /reset_token=([a-f0-9]+)/.exec(logLine!)?.[1];
+
+    // Force token expiration in DB
+    await db.query("UPDATE password_reset_tokens SET expires_at = '2000-01-01T00:00:00Z'");
+
+    const res = await post(app, '/api/auth/reset-password', { token: rawToken, password: 'newpassword123' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_or_expired_reset_token');
   });
 });

@@ -15,8 +15,10 @@ import {
   INSPECTOR_MESSAGE_TYPE,
   INSPECTOR_SET_MODE_TYPE,
   INSPECTOR_CLEAR_TYPE,
+  INSPECTOR_TEXT_EDIT_TYPE,
   type InspectedElement
 } from './inspectorBridge';
+import { validateJsx } from '../../services/ai/jsxValidator';
 import {
   injectRuntimeBoundary,
   RUNTIME_CRASH_MESSAGE_TYPE,
@@ -109,6 +111,20 @@ export function Workspace() {
     iframe?.contentWindow?.postMessage({ type: INSPECTOR_SET_MODE_TYPE, enabled: st.editMode }, '*');
   }, [st.editMode]);
 
+  /* Včasná lokálna kontrola JSX syntaxe pre .jsx súbory pred renderom */
+  useEffect(() => {
+    if (!snapshot) return;
+    const files = st.vfs[snapshot.id] ?? [];
+    for (const f of files) {
+      if (f.name.endsWith('.jsx') && f.content) {
+        const res = validateJsx(f.content);
+        if (!res.ok) {
+          st.log(`[JSX Validator] ${f.name}${res.line ? `:${res.line}` : ''}: ${res.error}`, 'warn');
+        }
+      }
+    }
+  }, [snapshot?.id, st.vfs, st.log]);
+
   /* Odchytávanie správ z inšpektora a runtime error boundary z preview iframe */
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
@@ -141,6 +157,14 @@ export function Workspace() {
             inputRef.current.setSelectionRange(nextDraft.length, nextDraft.length);
           } catch { /* ignore unsupported selection range */ }
         }
+        return;
+      }
+
+      // 1b. Inline text editácia (dblclick contenteditable)
+      if (ev.data.type === INSPECTOR_TEXT_EDIT_TYPE) {
+        const { tag, from, to } = ev.data as { tag?: string; from?: string; to?: string };
+        st.log(`[Inline Edit] <${tag ?? 'el'}>: "${from ?? ''}" → "${to ?? ''}"`, 'info');
+        st.toast('Text upravený v náhľade', 'ok');
         return;
       }
 

@@ -48,10 +48,16 @@ describe('P0 local cost and security guards', () => {
   });
 
   it('retains origin-free health access for the loopback CLI pilot', async () => {
-    const app = createApp({}, null);
-    const res = await app.request('/api/health');
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, ai: 'not-configured', auth: 'disabled', stripe: 'disabled', worker: 'disabled' });
+    const prevWorker = process.env.AGENT_JOBS_WORKER;
+    delete process.env.AGENT_JOBS_WORKER;
+    try {
+      const app = createApp({}, null);
+      const res = await app.request('/api/health');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, ai: 'not-configured', auth: 'disabled', stripe: 'disabled', worker: 'disabled' });
+    } finally {
+      if (prevWorker !== undefined) process.env.AGENT_JOBS_WORKER = prevWorker;
+    }
   });
 
   it('blocks over-concurrent and over-daily admissions, with idempotent release', () => {

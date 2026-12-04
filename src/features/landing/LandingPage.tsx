@@ -207,11 +207,12 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
     }
   };
 
+  const [activeTab, setActiveTab] = useState('overview');
   const sendActive = !!promptDraft.trim() && !busy;
 
   return (
     <div className="carbon-canvas landing-canvas">
-      <Sidebar activeTab="overview" />
+      <Sidebar activeTab={activeTab} onSelect={setActiveTab} />
 
       <main className="lumen-main">
         {/* Horná lišta 32px: značka + Carbon Core vľavo, kredity + Upgradovať vpravo */}

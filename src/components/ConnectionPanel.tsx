@@ -1,4 +1,13 @@
+import { useEffect, useState } from 'react';
 import { useStore } from '../stores/useAppStore';
+
+interface GitHubRepoItem {
+  id: number;
+  name: string;
+  fullName: string;
+  private: boolean;
+  htmlUrl: string;
+}
 
 /* ConnectionPanel — stav a akcie GitHub konektora priamo vo Workspace (chat panel). */
 
@@ -18,6 +27,42 @@ export function ConnectionPanel() {
   const exportToGitHub = useStore(s => s.exportToGitHub);
 
   const connected = gh.authenticated;
+  const [repos, setRepos] = useState<GitHubRepoItem[]>([]);
+  const [reposLoading, setReposLoading] = useState(false);
+  const [reposError, setReposError] = useState<string | null>(null);
+  const [selectedRepo, setSelectedRepo] = useState<string>('');
+
+  useEffect(() => {
+    if (!connected) {
+      setRepos([]);
+      setReposError(null);
+      setSelectedRepo('');
+      return;
+    }
+    let cancelled = false;
+    setReposLoading(true);
+    setReposError(null);
+    fetch('/api/github/repos?per_page=20', { credentials: 'include' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<{ repos?: GitHubRepoItem[] }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const list = data.repos ?? [];
+        setRepos(list);
+        if (list.length > 0 && !selectedRepo) {
+          setSelectedRepo(list[0].fullName);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setReposError('Nepodarilo sa načítať repozitáre.');
+      })
+      .finally(() => {
+        if (!cancelled) setReposLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [connected]);
   const statusText = connected
     ? `Pripojené${gh.username ? ' · @' + gh.username : ''}`
     : gh.configured === false
@@ -47,6 +92,27 @@ export function ConnectionPanel() {
           {githubExportInProgress ? 'Exportujem…' : 'Exportovať na GitHub'}
         </button>
       </div>
+      {connected && (
+        <div className="conn-repos" style={{ marginTop: 8 }}>
+          {reposLoading && <span className="conn-note">Načítavam repozitáre…</span>}
+          {reposError && <span className="conn-note">{reposError}</span>}
+          {!reposLoading && !reposError && repos.length > 0 && (
+            <select
+              aria-label="GitHub repozitár"
+              className="chip"
+              style={{ width: '100%', textAlign: 'left' }}
+              value={selectedRepo}
+              onChange={(e) => setSelectedRepo(e.target.value)}
+            >
+              {repos.map(r => (
+                <option key={r.id} value={r.fullName}>
+                  {r.fullName}{r.private ? ' (private)' : ''}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
       {githubLastExport && (
         <a className="conn-link" id="connGitHubLastExport" href={githubLastExport} target="_blank" rel="noreferrer">
           Posledný export ↗
