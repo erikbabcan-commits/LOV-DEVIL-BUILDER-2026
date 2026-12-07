@@ -1,7 +1,7 @@
 import type {AIProvider,CompletionChunk} from './types';
 import {ProviderError} from './errors';
 export interface ProviderUpdate{type:'provider_update';reason:'retry'|'fallback';provider:string;model:string;attempt:number;maxAttempts:number;message:string}
-export interface ResilienceOptions{onUpdate?:(event:ProviderUpdate)=>void;sleep?:(ms:number,signal?:AbortSignal)=>Promise<void>;random?:()=>number}
+export interface ResilienceOptions{onUpdate?:(event:ProviderUpdate)=>void;sleep?:(ms:number,signal?:AbortSignal)=>Promise<void>;random?:()=>number;fallbackOnTimeout?:boolean;fallbackOnRateLimit?:boolean}
 async function sleep(ms:number,signal?:AbortSignal){
   signal?.throwIfAborted();await new Promise<void>((resolve,reject)=>{
     const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(signal?.reason??new Error('aborted'));};
@@ -21,16 +21,29 @@ export function resilientProvider(providers:AIProvider[],options:ResilienceOptio
     for(let step=0;step<sequence.length;step++){
       signal?.throwIfAborted();const index=sequence[step],provider=providers[index];
       if(step>0){
-        if(!prior?.retryable||extra>=6)throw prior??new ProviderError('attempt_limit');
-        const same=index===sequence[step-1],backoff=Math.max(250+Math.floor(Math.max(0,Math.min(1,random()))*125),prior.retryAfterMs??0);
-        if(same&&backoff>5000)continue;
+        const same=index===sequence[step-1];
+        const hasFallback=sequence.slice(step).some(i=>i!==sequence[step-1]);
+        const canFallback=hasFallback&&((options.fallbackOnTimeout&&prior?.kind==='timeout')||(options.fallbackOnRateLimit&&prior?.kind==='rate_limited'));
+        if((!prior?.retryable&&!canFallback)||extra>=6)throw prior??new ProviderError('attempt_limit');
+        const backoff=Math.max(250+Math.floor(Math.max(0,Math.min(1,random()))*125),prior?.retryAfterMs??0);
+        if(same&&(backoff>5000||prior?.kind==='timeout'||(options.fallbackOnRateLimit&&prior?.kind==='rate_limited'&&hasFallback)))continue;
         extra++;
+        const fallbackMessage=prior?.kind==='rate_limited'
+          ?'AI model dočasne obmedzil požiadavky (429). Skúšam povolený záložný model.'
+          :prior?.kind==='timeout'
+            ?'AI model prekročil časový limit. Skúšam povolený záložný model.'
+            :'AI provider je nedostupný. Skúšam povolený záložný model.';
         options.onUpdate?.({type:'provider_update',reason:same?'retry':'fallback',provider:provider.name,model:provider.model,attempt:localAttempts+1,maxAttempts:sequence.length,
-          message:same?'AI provider má dočasný výpadok. Opakujem požiadavku.':'AI provider je nedostupný. Skúšam povolený záložný model.'});
+          message:same?'AI provider má dočasný výpadok. Opakujem požiadavku.':fallbackMessage});
         if(same)await delay(backoff,signal);
       }
       signal?.throwIfAborted();if(physical>=128)throw new ProviderError('attempt_limit');physical++;localAttempts++;
-      yield{provider,index,fail:(error:unknown)=>{if(!(error instanceof ProviderError)||!error.retryable)throw error;prior=error;},success:()=>{active=index;}};
+      yield{provider,index,fail:(error:unknown)=>{
+        if(!(error instanceof ProviderError))throw error;
+        const allowed=error.retryable||(options.fallbackOnTimeout&&error.kind==='timeout')||(options.fallbackOnRateLimit&&error.kind==='rate_limited');
+        if(!allowed)throw error;
+        prior=error;
+      },success:()=>{active=index;}};
     }
     throw prior??new ProviderError('attempt_limit');
   }

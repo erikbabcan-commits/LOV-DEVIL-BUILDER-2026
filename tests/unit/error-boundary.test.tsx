@@ -218,5 +218,96 @@ describe('🛡️ AI Self-Healing Error Boundary (Preview Iframe -> Crash Recove
         component: 'HeaderUser'
       }));
     });
+
+    it('zachytí syntaktickú chybu v generovanom .tsx cez validateJsx a spustí najviac jeden automatický self-fix pokus', async () => {
+      const repairSpy = vi.spyOn(useStore.getState(), 'triggerAiRuntimeRepair').mockResolvedValue();
+      const brokenSnap = useStore.getState().createSnapshot('ai', 'CRM aplikácia', '<div>Preview</div>');
+      useStore.setState({
+        liveId: brokenSnap.id,
+        vfs: {
+          [brokenSnap.id]: [
+            {
+              name: 'src/App.tsx',
+              content: 'export default function App() {\n  return <div><span>Broken</div>;\n}',
+              modified: false,
+            },
+          ],
+        },
+      });
+
+      render(<Workspace />);
+
+      await waitFor(() => {
+        expect(repairSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(repairSpy).toHaveBeenCalledWith(expect.objectContaining({
+        filename: 'src/App.tsx',
+        message: expect.stringContaining('Syntaktická chyba JSX/TSX'),
+      }));
+
+      // Druhý snapshot (potomok po self-fixe) už nesmie spustiť ďalší automatický pokus, len zobrazí chybu.
+      const secondSnap = {
+        ...useStore.getState().createSnapshot('ai', 'Oprava po prvom pokuse', '<div>Preview</div>'),
+        parentId: brokenSnap.id,
+      };
+      act(() => {
+        useStore.setState(state => ({
+          snapshots: state.snapshots.map(item => (item.id === secondSnap.id ? secondSnap : item)),
+          liveId: secondSnap.id,
+          vfs: {
+            ...state.vfs,
+            [secondSnap.id]: [
+              {
+                name: 'src/App.tsx',
+                content: 'export default function App() {\n  return <div><span>Still broken</div>;\n}',
+                modified: false,
+              },
+            ],
+          },
+        }));
+      });
+
+      await waitFor(() => {
+        expect(useStore.getState().runtimeCrash?.filename).toBe('src/App.tsx');
+      });
+      expect(repairSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('nespustí duplicitný self-fix po odmontovaní a opätovnom namountovaní Workspace ani nespamuje konzolu počas generovania', async () => {
+      const repairSpy = vi.spyOn(useStore.getState(), 'triggerAiRuntimeRepair').mockResolvedValue();
+      const brokenSnap = useStore.getState().createSnapshot('ai', 'Dashboard', '<div>Preview</div>');
+      useStore.setState({
+        console: [],
+        generating: true,
+        liveId: brokenSnap.id,
+        vfs: {
+          [brokenSnap.id]: [
+            {
+              name: 'src/App.tsx',
+              content: 'export default function App() {\n  return <div><span>Broken</div>;\n}',
+              modified: false,
+            },
+          ],
+        },
+      });
+
+      const view = render(<Workspace />);
+      expect(repairSpy).not.toHaveBeenCalled();
+      expect(useStore.getState().console.filter(entry => entry.txt.includes('[JSX Validator]'))).toHaveLength(0);
+
+      act(() => {
+        useStore.setState({ generating: false });
+      });
+
+      await waitFor(() => {
+        expect(repairSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(useStore.getState().console.filter(entry => entry.txt.includes('[JSX Validator]'))).toHaveLength(1);
+
+      view.unmount();
+      render(<Workspace />);
+      await Promise.resolve();
+      expect(repairSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

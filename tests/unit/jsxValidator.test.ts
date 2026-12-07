@@ -36,4 +36,35 @@ describe('JSX AST Validator', () => {
     const res = validateJsx('');
     expect(res.ok).toBe(false);
   });
+
+  it('passes on valid TSX component with interfaces, generics and non-null assertions', () => {
+    const code = `
+      import { useState } from 'react';
+      interface Props { title: string }
+      export default function App({ title }: Props) {
+        const [count, setCount] = useState<number>(0);
+        return <button onClick={() => setCount(c => c + 1)}>{title}: {count}</button>;
+      }
+    `;
+    expect(validateJsx(code, { filename: 'src/App.tsx' }).ok).toBe(true);
+    expect(validateJsx(code).ok).toBe(true);
+  });
+
+  it('fails on invalid TSX syntax with line and column', () => {
+    const code = `
+      interface Props { title: string }
+      export default function App({ title }: Props) {
+        return <div className="x"><span>{title}</div>;
+      }
+    `;
+    const res = validateJsx(code, { filename: 'src/App.tsx' });
+    expect(res.ok).toBe(false);
+    expect(res.line).toBeGreaterThan(0);
+    expect(res.error).toBeDefined();
+
+    const inferred = validateJsx(code);
+    expect(inferred.ok).toBe(false);
+    expect(inferred.line).toBeGreaterThanOrEqual(4);
+    expect(inferred.error).not.toContain('reserved');
+  });
 });

@@ -47,4 +47,17 @@ describe('intent routing and read-only answers',()=>{
   const iterator=runAgent(request('explain'),{runId:'r',provider:p,maxFiles:40,signal:abort.signal});let emitted=false;for await(const event of iterator){if(event.type==='text_delta'){abort.abort();emitted=true;}if(event.type==='cancelled')break;}
   expect(emitted).toBe(true);expect(p.complete).not.toHaveBeenCalled();
  });
+ it('guides short atypical prompts in INTENT_SYSTEM and safely unwraps clean JSON fences without relaxing strict validation',async()=>{
+  const p=provider();
+  const shortReq=GenerateRequestSchema.parse({projectId:'short-fixture',prompt:'CRM',mode:'auto',context:{files:[],history:[]}});
+  const msgs=intentMessages(shortReq.prompt,false);
+  expect(msgs[0].content).toContain('hasProject=false');
+  expect(msgs[0].content).toContain('Nikdy nepýtaj spresnenie textom');
+  p.complete.mockResolvedValueOnce({text:'```json\n{"intent":"create"}\n```',usage});
+  expect(await resolveIntent(shortReq,p)).toBe('create');
+  for(const bad of ['```json\n{"intent":"create","extra":"private-response"}\n```','Sure! {"intent":"create"}']){
+   p.complete.mockResolvedValueOnce({text:bad,usage});
+   await expect(resolveIntent(shortReq,p)).rejects.toThrow('Zámer požiadavky');
+  }
+ });
 });

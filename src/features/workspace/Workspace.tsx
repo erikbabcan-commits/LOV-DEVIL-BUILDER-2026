@@ -86,6 +86,18 @@ function ChatMessage({ m }: { m: ReturnType<typeof useStore.getState>['messages'
   );
 }
 
+const MAX_TRACKED_JSX_SNAPSHOTS = 500;
+const attemptedJsxFixSnapshots = new Set<string>();
+const autoFixedJsxSnapshots = new Set<string>();
+
+function rememberTrackedSnapshot(set: Set<string>, id: string) {
+  set.add(id);
+  if (set.size > MAX_TRACKED_JSX_SNAPSHOTS) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+}
+
 export function Workspace() {
   const st = useStore();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -111,19 +123,82 @@ export function Workspace() {
     iframe?.contentWindow?.postMessage({ type: INSPECTOR_SET_MODE_TYPE, enabled: st.editMode }, '*');
   }, [st.editMode]);
 
-  /* Včasná lokálna kontrola JSX syntaxe pre .jsx súbory pred renderom */
+  /* Včasná lokálna kontrola JSX/TSX syntaxe pred renderom + jeden automatický self-fix pokus */
+  const {
+    viewing: isViewingHistory,
+    vfs: snapshotVfs,
+    generating: isGenerating,
+    pendingReview: currentPendingReview,
+    edEditing: isEdEditing,
+    codeDraftDirty: isCodeDraftDirty,
+    sandboxErrors: currentSandboxErrors,
+    model: currentModel,
+    log: logToConsole,
+    setRuntimeCrash: reportRuntimeCrash,
+    triggerAiRuntimeRepair: runRuntimeRepair,
+  } = st;
   useEffect(() => {
-    if (!snapshot) return;
-    const files = st.vfs[snapshot.id] ?? [];
+    if (!snapshot || isViewingHistory) return;
+    if (attemptedJsxFixSnapshots.has(snapshot.id)) return;
+    if (isGenerating || currentPendingReview || isEdEditing || isCodeDraftDirty || currentSandboxErrors.length > 0) {
+      return;
+    }
+    const files = snapshotVfs[snapshot.id] ?? [];
+    if (!files.length) return;
+    const issues: Array<{ file: string; line?: number; column?: number; error: string }> = [];
     for (const f of files) {
-      if (f.name.endsWith('.jsx') && f.content) {
-        const res = validateJsx(f.content);
+      if ((f.name.endsWith('.jsx') || f.name.endsWith('.tsx')) && f.content) {
+        const res = validateJsx(f.content, { filename: f.name });
         if (!res.ok) {
-          st.log(`[JSX Validator] ${f.name}${res.line ? `:${res.line}` : ''}: ${res.error}`, 'warn');
+          const detail = res.error ?? 'Syntaktická chyba JSX/TSX';
+          logToConsole(`[JSX Validator] ${f.name}${res.line ? `:${res.line}` : ''}: ${detail}`, 'warn');
+          issues.push({ file: f.name, line: res.line, column: res.column, error: detail });
         }
       }
     }
-  }, [snapshot?.id, st.vfs, st.log]);
+    rememberTrackedSnapshot(attemptedJsxFixSnapshots, snapshot.id);
+    if (!issues.length) {
+      return;
+    }
+    const first = issues[0];
+    const crashPayload: RuntimeCrashPayload = {
+      message: `SyntaxError v ${first.file}${first.line ? `:${first.line}` : ''}: ${first.error}`,
+      filename: first.file,
+      lineno: first.line,
+      colno: first.column,
+      timestamp: Date.now(),
+    };
+    const alreadyAttemptedChain =
+      (snapshot.parentId ? autoFixedJsxSnapshots.has(snapshot.parentId) : false) ||
+      snapshot.prompt.includes('Syntaktická chyba JSX/TSX') ||
+      snapshot.prompt.includes('Oprav nasledujúcu runtime chybu');
+    if (snapshot.kind === 'ai' && currentModel !== 'Instant Draft' && !alreadyAttemptedChain) {
+      rememberTrackedSnapshot(autoFixedJsxSnapshots, snapshot.id);
+      const summaryList = issues
+        .slice(0, 3)
+        .map(item => `${item.file}${item.line ? `:${item.line}` : ''}: ${item.error}`)
+        .join('\n');
+      void runRuntimeRepair({
+        ...crashPayload,
+        message: `Syntaktická chyba JSX/TSX:\n${summaryList}`,
+      });
+    } else {
+      reportRuntimeCrash(crashPayload);
+    }
+  }, [
+    snapshot,
+    isViewingHistory,
+    snapshotVfs,
+    isGenerating,
+    currentPendingReview,
+    isEdEditing,
+    isCodeDraftDirty,
+    currentSandboxErrors.length,
+    currentModel,
+    logToConsole,
+    reportRuntimeCrash,
+    runRuntimeRepair,
+  ]);
 
   /* Odchytávanie správ z inšpektora a runtime error boundary z preview iframe */
   useEffect(() => {

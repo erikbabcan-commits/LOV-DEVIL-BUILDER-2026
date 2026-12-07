@@ -94,6 +94,15 @@ function selectUngated(providers: ProviderRegistry, input: GenerationRouteInput)
     return { entries: current, decision: { model: current[0].id, reason: 'plan_tier_clamp' } };
   }
   if (decision.model === current[0].id) {
+    if (input.allowFallback === undefined) {
+      const configuredDefault = providers.catalog().models.find(model => model.id === current[0].id)?.fallbackIds ?? [];
+      const defaultFallbacks = configuredDefault
+        .filter(id => allowPremium || !isPremiumModel(id))
+        .map(id => providers.find(id))
+        .filter((entry): entry is ModelEntry => entry !== undefined)
+        .slice(0, 2);
+      return { entries: [current[0], ...defaultFallbacks], decision: { model: decision.model, reason: decision.reason } };
+    }
     return { entries: current, decision: { model: decision.model, reason: decision.reason } };
   }
   const picked = providers.find(decision.model);
@@ -104,7 +113,7 @@ function selectUngated(providers: ProviderRegistry, input: GenerationRouteInput)
   const fallbacks = input.allowFallback === false
     ? []
     : configured.filter(id => allowPremium || !isPremiumModel(id))
-        .map(id => providers.find(id)).filter((entry): entry is ModelEntry => entry !== undefined);
+        .map(id => providers.find(id)).filter((entry): entry is ModelEntry => entry !== undefined).slice(0, 2);
   return { entries: [picked, ...fallbacks], decision: { model: decision.model, reason: decision.reason } };
 }
 
