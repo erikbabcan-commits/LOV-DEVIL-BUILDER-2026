@@ -62,6 +62,7 @@ export function githubImporter(token: string, privateAllowed: boolean, signal: A
         if (bytes.length !== item.size) throw new ImportError('github_import_failed', 502);
         let content: string;
         try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return null; }
+        // eslint-disable-next-line no-control-regex -- intentional: detects binary control bytes
         if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(content)) return null;
         total += bytes.length;
         return { name: item.path, content };
