@@ -28,6 +28,7 @@ import {hybridAiBackend} from '../fixtures/hybridAiBackend';
 import {ForgeController} from '../../deploy/lovable-github/src/lib/forge-controller';
 import type {ForgeTransport} from '../../deploy/lovable-github/src/lib/forge-agent';
 import type {DraftStorage,Draft} from '../../deploy/lovable-github/src/lib/forge-drafts';
+import { BLUEPRINT_REGISTRY } from '../../src/templates/registry';
 
 describe.skipIf(process.env.PROJECTS_PG_E2E !== '1')('Cloud proxy with dedicated PostgreSQL', () => {
   let pool: Pool, admin: Pool, schema: string, db: DbLike;
@@ -95,7 +96,7 @@ describe.skipIf(process.env.PROJECTS_PG_E2E !== '1')('Cloud proxy with dedicated
       ], { encoding: 'utf8', timeout: 15000, env: { PATH: process.env.PATH, DATABASE_URL: url.href } });
       expect(output.error).toBeUndefined();
       expect(output.status).toBe(0);
-      expect(output.stdout).not.toContain(url.password);
+      if (url.password) expect(output.stdout).not.toContain(url.password);
       return JSON.parse(output.stdout);
     };
     expect(queue()).toEqual({ ok: true, hasMore: false, nextCursor: null, requests: [] });
@@ -232,7 +233,7 @@ describe.skipIf(process.env.PROJECTS_PG_E2E !== '1')('Cloud proxy with dedicated
       const result = spawnSync(process.execPath, [resolve(repo, 'node_modules/tsx/dist/cli.mjs'), resolve(repo, 'scripts/check-cloud-github.ts'), '--check-db'], { encoding: 'utf8', timeout: 15000,
         env: { PATH: process.env.PATH, NODE_ENV: 'test', MISTRAL_API_KEY: '', ...runtimeEnvironment(database.href) } });
       if (result.error) throw result.error;
-      expect(result.stdout + result.stderr).not.toContain(database.password); expect(result.stdout + result.stderr).not.toContain('synthetic-client-secret');
+      if (database.password) expect(result.stdout + result.stderr).not.toContain(database.password); expect(result.stdout + result.stderr).not.toContain('synthetic-client-secret');
       return { code: result.status, report: JSON.parse(result.stdout) };
     };
     expect(run()).toMatchObject({ code: 0, report: { ok: true, mode: 'oauth_and_export', database: { ready: true, issues: [] }, provider: 'not_called', identityBinding: 'operator_required' } });
@@ -627,7 +628,7 @@ describe.skipIf(process.env.PROJECTS_PG_E2E !== '1')('Cloud proxy with dedicated
     const listing = await alice('blueprints');
     expect(listing.headers.get('cache-control')).toBe('no-store');
     const { blueprints } = await listing.json();
-    expect(blueprints).toHaveLength(19);
+    expect(blueprints).toHaveLength(BLUEPRINT_REGISTRY.length);
     expect(blueprints[0]).not.toHaveProperty('files');
     expect(blueprints[0]).not.toHaveProperty('features');
     const detailed = await alice('blueprints/catalog');
