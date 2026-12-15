@@ -87,13 +87,9 @@ MISTRAL_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= npm test -- --exclude '**/li
 npm run build
 ```
 
-### 🌐 Nasadenie frontendu na Vercel (Statická Vite aplikácia)
+### 🌐 Nasadenie frontendu
 
-Frontend repozitára možno nasadiť na Vercel ako samostatnú statickú aplikáciu:
-- **Framework Preset**: Vite
-- **Build Command**: `npm run build` (vykonáva `tsc --noEmit && vite build`)
-- **Output Directory**: `dist`
-- **SPA Routing**: Konfigurácia v `vercel.json` zabezpečuje fallback na `/index.html` pre klientske cesty a zároveň striktne vynecháva `/api` a `/api/*` požiadavky, aby nedochádzalo k ich nechcenému prepisovaniu na HTML.
+Frontend je statická Vite aplikácia (`npm run build` → `dist/`). Vercel sa nepoužíva. Na produkcii servíruje `dist/` Caddy z `deploy/Caddyfile`, ktorý zároveň zabezpečuje SPA fallback na `/index.html` a proxuje `/api/*` na backend.
 
 **Verejné premenné prostredia (Environment Variables):**
 - `VITE_API_BASE_URL` *(voliteľné)*: Verejná adresa produkčného backendového API (napr. `https://api.lov-devil.sk`).
