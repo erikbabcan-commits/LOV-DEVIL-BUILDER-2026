@@ -12,7 +12,7 @@ projektov.
 npm run diagnose              # plná diagnostika (bez ťažkého e2e)
 npm run diagnose:fast         # rýchla — vynechá produkčný build a npm audit
 npm run diagnose -- --no-tests
-npm run diagnose -- --only types,lint,hygiene
+npm run diagnose -- --only types,lint,hygiene,imports
 npm run diagnose -- --skip tests,build
 npm run diagnose -- --strict  # aj WARN znamená neúspech (exit 1)
 npm run diagnose -- --json    # strojovo čitateľný výstup (CI, nástroje)
@@ -24,6 +24,7 @@ npm run diagnose -- --json    # strojovo čitateľný výstup (CI, nástroje)
 |-----------|---------------|----------|
 | `config`  | Validita všetkých JSON/JSONC súborov; že skripty v `package.json` odkazujú na existujúce súbory; existencia `tsconfig` `include` ciest | áno |
 | `hygiene` | Git merge-conflict markery, zabudnutý `debugger`, fokusované testy `.only` (tie potichu preskočia zvyšok), preskočené testy, `@ts-nocheck`/`@ts-ignore`, zapísané tajomstvá (kľúče/tokeny) mimo testov, verzované `.env`, počet TODO/FIXME | áno |
+| `imports` | Importované, no v `package.json` nedeklarované balíky (rozbijú čistú inštaláciu, `tsc` ich cez tranzitívne závislosti nemusí odhaliť) = chyba; deklarovaná `dependency`, ktorá sa nikde neimportuje = varovanie. Builtiny, relatívne/subpath cesty, vnorené pod-projekty (`deploy/`, `tools/ci`) a fixture reťazce v testoch sa ignorujú | áno |
 | `types`   | `tsc --noEmit` nad `src`, `server`, `tests/unit` | áno |
 | `lint`    | `eslint src server tests` (chyby = fail, varovania = warn) | áno |
 | `deps`    | `npm ls` (chýbajúce/nevalidné balíky v strome) a `npm audit` (zraniteľnosti) | nie |

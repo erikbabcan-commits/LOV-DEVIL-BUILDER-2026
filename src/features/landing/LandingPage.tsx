@@ -4,6 +4,7 @@ import { KIND_INFO, type AppKind } from '../../lib/templates';
 import type { QuotaInfo } from '../../services/auth';
 import { Sidebar } from '../../components/Sidebar';
 import { loadProjects, loadSnapshot, type StoredProject } from '../../services/persistence/db';
+import { startGitHubConnect } from '../../services/githubConnect';
 
 /* VORKEI Workspace landing: 100dvh lock, graphite canvas (#171717), hero 42px, neon composer,
    4 pilulky, 3 dynamické moduly (Projekty, Kredity, Konektory) podľa newUIUX.md. */
@@ -184,7 +185,6 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
       useStore.getState().toast(`GitHub pripojený (${githubAuthState.username || 'aktívny'})`, 'info');
     } else {
       try {
-        const { startGitHubConnect } = await import('../../services/githubConnect');
         await startGitHubConnect();
       } catch (e) {
         useStore.getState().toast(e instanceof Error && e.message ? e.message : 'GitHub pripojenie zlyhalo', 'error');
