@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # LOV-DEVIL backend (Hono + tsx) — behind reverse proxy (Caddy/platform).
-# POZOR: NESMIE sa nastaviť NODE_ENV=production — server zámerne blokuje
-# public deployment kým nie je auth + durable quotas (guard v server/index.ts).
+# NODE_ENV=production sa nastavuje v .env (nie v obraze): zapne fail-closed kontrolu
+# server/production.ts; bez kompletnej konfigurácie (deploy/.env.example) server nenaštartuje.
 
 FROM node:26-alpine AS deps
 WORKDIR /app

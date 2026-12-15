@@ -28,11 +28,13 @@
 
 1. **Server binduje `127.0.0.1`** → v Dockeri musí bindnúť `0.0.0.0`.
    ✅ Riešené: `server/index.ts` číta `BIND` env (patch: `bind: process.env.BIND ?? '127.0.0.1'`; lokálne správanie bez zmeny).
-2. **Production guard:** `server/index.ts` zámerne **vyhodí chybu pri `NODE_ENV=production`**
-   (`Public deployment blocked: auth and durable quotas not configured`) a navyše
-   `aiAllowed()` vypína AI generovanie pri `publicDeployment=true`.
-   ➡️ **Pravidlo: na deploy NIKDY nenastavuj `NODE_ENV=production`**, kým sa nedokrúti
-   auth + trvanlivé kvóty (roadmap nižšie). Suit sa nasadzuje ako „privátny pilot".
+2. **Production guard:** `server/production.ts` (`assertProductionRuntime`, volané pri štarte
+   v `server/index.ts`) beží **presne vtedy, keď je `NODE_ENV=production`**, a fail-closed odmietne
+   štart, kým nie je nastavené všetko povinné (AUTH_ENABLED, DATABASE_URL, JWT_SECRET,
+   DATABASE_SCHEMA_SHA256, BIND, PORT, GITHUB_*, SANDBOX_RUNNER_URL/TOKEN, AI kľúč…).
+   ➡️ **Pravidlo: verejný deploy = `NODE_ENV=production` + kompletný `deploy/.env.example`.**
+   Bez `NODE_ENV=production` sa kontrola preskočí (len lokálny/privátny pilot).
+   Drift medzi `production.ts` a `deploy/.env.example` stráži `tests/unit/deploy-config-drift.test.ts`.
 3. **SSE streaming** (`/api/agent/generate`) → potrebný long-running proces,
    **serverless (Vercel/Cloudflare Workers) nespĺňa** → preto VPS/Railway/Render.
 4. **UI volá relatívne `/api`** (`VITE_API_API_BASE` default prázdne) → najčistejšie
@@ -74,7 +76,7 @@
 | `BIND` | ✅ v Dockeri | `127.0.0.1` (default) | `0.0.0.0` | baked v `deploy/Dockerfile` |
 | `LOV_SERVER` | – | `1` v npm scripts | netreba — `tsx server/index.ts` vykoná priamo startup blok (argv check) | |
 | `MOCK_AI` | – | `1` pre mock | **nechaj nezadané** | |
-| `NODE_ENV` | ❌ | – | **NEnastavuj na `production`!** | guard pozri §2 |
+| `NODE_ENV` | ✅ pre verejný deploy | – | `production` | zapína guard §2 |
 | `AI_GENERATION_ENABLED` | – | `1` | `1` | |
 | `GITHUB_CLIENT_ID` | ✅ pre OAuth | – | platform secrets | GitHub OAuth App settings |
 | `GITHUB_CLIENT_SECRET` | ✅ pre OAuth | – | platform secrets | |
@@ -127,16 +129,16 @@ Render ak chceš deklaratívny `render.yaml` a tím GitHub workflow.
 ```bash
 # 1. Priprav .env na serveri
 cd /opt && git clone <repo> && cd LOV-DEVIL-RELEASE/source
-nano .env          # doplň MISTRAL_API_KEY, GITHUB_*, GITHUB_SESSION_SECRET (openssl rand -hex 32),
+cp deploy/.env.example .env && chmod 600 .env && nano .env   # doplň MISTRAL_API_KEY, GITHUB_*, GITHUB_SESSION_SECRET (openssl rand -hex 32),
                    # GITHUB_ALLOWED_ORIGINS=https://app.tvojadomena.sk,
                    # GITHUB_CALLBACK_URL=https://app.tvojadomena.sk/api/github/auth/callback,
                    # LOV_APP_URL=https://app.tvojadomena.sk/
 
 # 2. Compose premenné
-cd deploy && cp .env.example .env && nano .env    # SITE_ADDRESS=app.tvojadomena.sk
+#    (SITE_ADDRESS=app.tvojadomena.sk je v tom istom .env; deploy/.env netreba)
 
-# 3. Štart
-docker compose up -d --build
+# 3. Štart (Caddyfile aj Caddyfile.managed sú v deploy/)
+cd deploy && docker compose --env-file ../.env up -d --build
 
 # 4. Over
 curl https://app.tvojadomena.sk/api/health    # → {"ok":true,"ai":"mistral"}
@@ -154,7 +156,7 @@ curl https://app.tvojadomena.sk/api/health    # → {"ok":true,"ai":"mistral"}
 # 2. Služba "app":
 #      Settings → Build: Dockerfile path: deploy/Dockerfile
 #      Variables: BIND=0.0.0.0, MISTRAL_API_KEY=..., GITHUB_* (matica §4)
-#      (! NODE_ENV produkc. nechaj prázdne !)
+#      NODE_ENV=production + povinné premenné z deploy/.env.example
 #     Volumes → New Volume → mount: /data/sessions  →  GITHUB_SESSION_DIR=/data/sessions
 #      Networking → public doména vypni (verejný vstup ide cez web)
 # 3. Služba "web":
@@ -193,13 +195,13 @@ Ak Render vynúti iný interný port (10000 default pre docker), nastav `PORT` n
 1. Real user auth (session/JWT) + `GITHUB_ALLOWED_ORIGINS` tight allow
 2. Rate limit do Redis / Postgres (durable, naprieč replikami)
 3. Sandbox izolácia (Firecracker/gVisor alebo aspoň Docker-in-Docker bez siete)
-4. Až potom: module `NODE_ENV=production` guard odstránit/upravit
+4. Hotovo: guard je explicitný checklist v `server/production.ts` (viď §2), nie odstránený
 5. Monitoring: `/api/health` → uptime probe (UptimeRobot/Uptime Kuma, oboje free)
 
 ## 11. Go-live kontrolný zoznam
 
 - [ ] `.env` / platform secrets doplnené (matica §4), žiaden kľúč commitu
-- [ ] `NODE_ENV` nie je `production`
+- [ ] `NODE_ENV=production` a štart nehlási violations (`docker compose logs app`)
 - [ ] `GITHUB_ALLOWED_ORIGINS` = finalná https doména (bez lomky)
 - [ ] GitHub OAuth App callback = `https://<doména>/api/github/auth/callback`
 - [ ] Volume mountnutý na `GITHUB_SESSION_DIR`
