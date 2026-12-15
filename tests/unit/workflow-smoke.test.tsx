@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import 'fake-indexeddb/auto';
-import { AppShell } from '../../src/app/AppShell';
 import { LandingPage } from '../../src/features/landing/LandingPage';
 import { AiModelMenu } from '../../src/components/AiModelMenu';
+import type { Snapshot } from '../../src/stores/useAppStore';
 import { useStore } from '../../src/stores/useAppStore';
 import { authApi, fetchAuthStatus } from '../../src/services/auth';
 import { streamAgentEvents } from '../../src/services/ai/client';
@@ -30,7 +30,7 @@ const userFixture = {
 beforeEach(() => {
   useStore.getState().newProject();
   vi.mocked(streamAgentEvents).mockReset();
-  try { sessionStorage.clear(); } catch {}
+  try { sessionStorage.clear(); } catch { /* ignore unavailable sessionStorage in test env */ }
   useStore.setState({
     model: 'Instant Draft',
     aiModelId: undefined,
@@ -152,7 +152,7 @@ describe('End-to-End Smoke Test — kompletný používateľský workflow', () =
     expect(callArgs.prompt).toContain('architektonický ateliér');
 
     /* 6. KROK: Overenie vytvorenia snapshotu a prepnutia do pracoviska */
-    let createdSnap: any;
+    let createdSnap!: Snapshot; // assigned synchronously inside act() below
     act(() => {
       createdSnap = useStore.getState().createSnapshot(
         'ai',

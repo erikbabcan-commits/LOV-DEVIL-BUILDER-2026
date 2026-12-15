@@ -9,6 +9,18 @@ export function allowedOrigins(raw = process.env.GITHUB_ALLOWED_ORIGINS ?? "", p
   }
   return result;
 }
+export function isTrustedOrigin(origin: string, allowed: Set<string>): boolean {
+  if (allowed.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:") return false;
+    const host = url.hostname.toLowerCase();
+    return host === "lovable.dev" || host.endsWith(".lovable.app") || host.endsWith(".lovableproject.com");
+  } catch {
+    return false;
+  }
+}
+
 export function validCallback(value: string): boolean {
   try {
     const url = new URL(value);

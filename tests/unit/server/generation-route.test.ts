@@ -12,6 +12,7 @@ import { registerProjectByteLength } from '../../helpers/projectMemoryDb';
 import { signToken } from '../../../server/auth/tokens';
 import { InMemoryQuotaStore } from '../../../server/security/quotaStore';
 import { InMemoryAiUsageStore } from '../../../server/usage/store';
+import { ProviderError } from '../../../server/providers/errors';
 import type { AIProvider } from '../../../server/providers/types';
 
 /* Wave-3 glue + Bora W3 P3-1: the smart router runs only with AI_SMART_ROUTER=1 (default OFF).
@@ -127,6 +128,18 @@ describe('selectGenerationRoute, flag ON', () => {
     const selected = selectGenerationRoute(registry, { ...on, prompt: 'x'.repeat(500), fileCount: 5 });
     expect(selected.decision).toEqual({ model: 'codestral', reason: 'code_generation' });
     expect(selected.entries).toEqual(registry.route(undefined));
+  });
+
+  it('keeps configured non-premium fallbacks when the router picks the registry default and allowFallback is omitted', () => {
+    const small = counted('mistral-small-latest'), code = counted('codestral-latest'), large = counted('mistral-large-latest');
+    const registry = new ProviderRegistry([
+      { id: 'codestral', label: 'Codestral', provider: code.provider },
+      { id: 'mistral-small', label: 'Mistral Small', provider: small.provider },
+      { id: 'mistral-large', label: 'Mistral Large', provider: large.provider },
+    ], ['mistral-small', 'mistral-large']);
+    const picked = selectGenerationRoute(registry, { ...on, prompt: 'x'.repeat(500), fileCount: 5, plan: 'free' });
+    expect(picked.decision).toEqual({ model: 'codestral', reason: 'code_generation' });
+    expect(picked.entries.map(e => e.id)).toEqual(['codestral', 'mistral-small']);
   });
 
   it('an explicit modelId is used exactly, without router cascade', () => {
@@ -258,6 +271,35 @@ describe('durable worker uses the same model choice', () => {
     expect(started).not.toHaveProperty('route');
     expect(r.d.calls.n).toBeGreaterThan(0);
     expect(r.small.calls.n + r.code.calls.n + r.large.calls.n).toBe(0);
+  });
+
+  it('worker falls back to configured backup on 429 and timeout and records provider_update', async () => {
+    for (const [jobId, error] of [
+      ['job-429', new ProviderError('rate_limited')],
+      ['job-timeout', new ProviderError('timeout')],
+    ] as const) {
+      const store = await storeWithAlice();
+      const baseSmall = makeMockProvider();
+      const smallCalls = { n: 0 };
+      const failingSmall: AIProvider = {
+        ...baseSmall, name: 'mistral', model: 'mistral-small-latest',
+        complete: async () => { smallCalls.n++; throw error; },
+      };
+      const code = counted('codestral-latest');
+      const registry = new ProviderRegistry([
+        { id: 'mistral-small', label: 'Small', provider: failingSmall },
+        { id: 'codestral', label: 'Codestral', provider: code.provider },
+      ], ['codestral']);
+      await store.create({ id: jobId, ownerId: 'alice', idempotencyKey: `k-${jobId}`, request: { projectId: 'p1', prompt: 'Pridaj tlačidlo', mode: 'create' } });
+      await new AgentWorker({ store, providers: registry, smartRouter: true, resilience: { sleep: async () => {} } }).drain();
+      const job = await store.get('alice', jobId);
+      expect(job!.state).toBe('succeeded');
+      expect(smallCalls.n).toBe(1);
+      expect(code.calls.n).toBeGreaterThan(0);
+      expect(job!.events).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'provider_update', reason: 'fallback', model: 'codestral-latest' }),
+      ]));
+    }
   });
 });
 

@@ -15,8 +15,10 @@ import {
   INSPECTOR_MESSAGE_TYPE,
   INSPECTOR_SET_MODE_TYPE,
   INSPECTOR_CLEAR_TYPE,
+  INSPECTOR_TEXT_EDIT_TYPE,
   type InspectedElement
 } from './inspectorBridge';
+import { validateJsx } from '../../services/ai/jsxValidator';
 import {
   injectRuntimeBoundary,
   RUNTIME_CRASH_MESSAGE_TYPE,
@@ -84,6 +86,18 @@ function ChatMessage({ m }: { m: ReturnType<typeof useStore.getState>['messages'
   );
 }
 
+const MAX_TRACKED_JSX_SNAPSHOTS = 500;
+const attemptedJsxFixSnapshots = new Set<string>();
+const autoFixedJsxSnapshots = new Set<string>();
+
+function rememberTrackedSnapshot(set: Set<string>, id: string) {
+  set.add(id);
+  if (set.size > MAX_TRACKED_JSX_SNAPSHOTS) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+}
+
 export function Workspace() {
   const st = useStore();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -109,7 +123,86 @@ export function Workspace() {
     iframe?.contentWindow?.postMessage({ type: INSPECTOR_SET_MODE_TYPE, enabled: st.editMode }, '*');
   }, [st.editMode]);
 
+  /* Včasná lokálna kontrola JSX/TSX syntaxe pred renderom + jeden automatický self-fix pokus */
+  const {
+    viewing: isViewingHistory,
+    vfs: snapshotVfs,
+    generating: isGenerating,
+    pendingReview: currentPendingReview,
+    edEditing: isEdEditing,
+    codeDraftDirty: isCodeDraftDirty,
+    sandboxErrors: currentSandboxErrors,
+    model: currentModel,
+    log: logToConsole,
+    setRuntimeCrash: reportRuntimeCrash,
+    triggerAiRuntimeRepair: runRuntimeRepair,
+  } = st;
+  useEffect(() => {
+    if (!snapshot || isViewingHistory) return;
+    if (attemptedJsxFixSnapshots.has(snapshot.id)) return;
+    if (isGenerating || currentPendingReview || isEdEditing || isCodeDraftDirty || currentSandboxErrors.length > 0) {
+      return;
+    }
+    const files = snapshotVfs[snapshot.id] ?? [];
+    if (!files.length) return;
+    const issues: Array<{ file: string; line?: number; column?: number; error: string }> = [];
+    for (const f of files) {
+      if ((f.name.endsWith('.jsx') || f.name.endsWith('.tsx')) && f.content) {
+        const res = validateJsx(f.content, { filename: f.name });
+        if (!res.ok) {
+          const detail = res.error ?? 'Syntaktická chyba JSX/TSX';
+          logToConsole(`[JSX Validator] ${f.name}${res.line ? `:${res.line}` : ''}: ${detail}`, 'warn');
+          issues.push({ file: f.name, line: res.line, column: res.column, error: detail });
+        }
+      }
+    }
+    rememberTrackedSnapshot(attemptedJsxFixSnapshots, snapshot.id);
+    if (!issues.length) {
+      return;
+    }
+    const first = issues[0];
+    const crashPayload: RuntimeCrashPayload = {
+      message: `SyntaxError v ${first.file}${first.line ? `:${first.line}` : ''}: ${first.error}`,
+      filename: first.file,
+      lineno: first.line,
+      colno: first.column,
+      timestamp: Date.now(),
+    };
+    const alreadyAttemptedChain =
+      (snapshot.parentId ? autoFixedJsxSnapshots.has(snapshot.parentId) : false) ||
+      snapshot.prompt.includes('Syntaktická chyba JSX/TSX') ||
+      snapshot.prompt.includes('Oprav nasledujúcu runtime chybu');
+    if (snapshot.kind === 'ai' && currentModel !== 'Instant Draft' && !alreadyAttemptedChain) {
+      rememberTrackedSnapshot(autoFixedJsxSnapshots, snapshot.id);
+      const summaryList = issues
+        .slice(0, 3)
+        .map(item => `${item.file}${item.line ? `:${item.line}` : ''}: ${item.error}`)
+        .join('\n');
+      void runRuntimeRepair({
+        ...crashPayload,
+        message: `Syntaktická chyba JSX/TSX:\n${summaryList}`,
+      });
+    } else {
+      reportRuntimeCrash(crashPayload);
+    }
+  }, [
+    snapshot,
+    isViewingHistory,
+    snapshotVfs,
+    isGenerating,
+    currentPendingReview,
+    isEdEditing,
+    isCodeDraftDirty,
+    currentSandboxErrors.length,
+    currentModel,
+    logToConsole,
+    reportRuntimeCrash,
+    runRuntimeRepair,
+  ]);
+
   /* Odchytávanie správ z inšpektora a runtime error boundary z preview iframe */
+  const { setInspectedElement, setPromptDraft, setRuntimeCrash, log, toast, triggerAiRuntimeRepair } = st;
+
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       if (!ev.data || typeof ev.data !== 'object') return;
@@ -117,7 +210,7 @@ export function Workspace() {
       // 1. Inšpektor elementov
       if (ev.data.type === INSPECTOR_MESSAGE_TYPE) {
         const { tag, text, selector, outerHTML } = ev.data as { type: string } & InspectedElement;
-        st.setInspectedElement({ tag, text, selector, outerHTML });
+        setInspectedElement({ tag, text, selector, outerHTML });
 
         // Predvyplnenie prompt draftu podľa požiadavky 3
         const snippet = text ? ` ("${text.length > 35 ? text.slice(0, 32) + '…' : text}")` : '';
@@ -132,22 +225,30 @@ export function Workspace() {
         } else {
           nextDraft = current;
         }
-        st.setPromptDraft(nextDraft);
+        setPromptDraft(nextDraft);
 
         // Focus na #promptInput
         if (inputRef.current) {
           inputRef.current.focus();
           try {
             inputRef.current.setSelectionRange(nextDraft.length, nextDraft.length);
-          } catch {}
+          } catch { /* ignore unsupported selection range */ }
         }
+        return;
+      }
+
+      // 1b. Inline text editácia (dblclick contenteditable)
+      if (ev.data.type === INSPECTOR_TEXT_EDIT_TYPE) {
+        const { tag, from, to } = ev.data as { tag?: string; from?: string; to?: string };
+        log(`[Inline Edit] <${tag ?? 'el'}>: "${from ?? ''}" → "${to ?? ''}"`, 'info');
+        toast('Text upravený v náhľade', 'ok');
         return;
       }
 
       // 2. Detekcia runtime chyby (pasívny zber & banner)
       if (ev.data.type === RUNTIME_ERROR_DETECTED_TYPE) {
         const payload = ev.data as { type: string } & RuntimeCrashPayload;
-        st.setRuntimeCrash({
+        setRuntimeCrash({
           message: payload.message,
           stack: payload.stack,
           component: payload.component,
@@ -156,14 +257,14 @@ export function Workspace() {
           colno: payload.colno,
           timestamp: payload.timestamp || Date.now()
         });
-        st.log(`[Preview Error] ${payload.message}`, 'error');
+        log(`[Preview Error] ${payload.message}`, 'error');
         return;
       }
 
       // 3. 1-Click AI oprava z crash overlayu v iframe
       if (ev.data.type === RUNTIME_CRASH_MESSAGE_TYPE) {
         const payload = ev.data as { type: string } & RuntimeCrashPayload;
-        void st.triggerAiRuntimeRepair({
+        void triggerAiRuntimeRepair({
           message: payload.message,
           stack: payload.stack,
           component: payload.component,
@@ -178,7 +279,7 @@ export function Workspace() {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [st.setInspectedElement, st.setPromptDraft, st.setRuntimeCrash, st.log, st.triggerAiRuntimeRepair]);
+  }, [setInspectedElement, setPromptDraft, setRuntimeCrash, log, toast, triggerAiRuntimeRepair]);
 
   /* applyViewport port: auto-fit scale, rovnaký výpočet ako legacy */
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -327,6 +428,7 @@ export function Workspace() {
               id="promptInput"
               ref={inputRef}
               rows={1}
+              maxLength={4000}
               aria-label="Popíš zmenu"
               value={st.promptDraft}
               onChange={event => st.setPromptDraft(event.target.value)}

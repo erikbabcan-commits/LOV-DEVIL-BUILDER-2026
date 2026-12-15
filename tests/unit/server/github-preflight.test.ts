@@ -10,7 +10,9 @@ const repo = resolve(import.meta.dirname, '../../..'), cli = join(repo, 'node_mo
 // This is a CLI test budget; no application/provider/UI timeout is changed.
 const cliScenarioTimeout = 35000;
 function run(args: string[], environment: Record<string,string> = {}, cwd = repo, entry = 'scripts/check-cloud-github.ts') {
-  const result = spawnSync(process.execPath, [cli, join(repo, entry), ...args], { cwd, encoding: 'utf8', timeout: 15000,
+  const node20Path = process.env.NODE_20_PATH || process.execPath;
+  const nodePath = node20Path;
+  const result = spawnSync(nodePath, [cli, join(repo, entry), ...args], { cwd, encoding: 'utf8', timeout: 15000,
     env: { PATH: process.env.PATH, NODE_ENV: 'test', MISTRAL_API_KEY: '', ...environment } });
   if (result.error) throw result.error;
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };

@@ -6,12 +6,12 @@ encode zstd gzip
 
 root * /srv
 
-/* API proxy na backend kontajner */
+# API proxy na backend kontajner
 handle /api/* {
 	reverse_proxy app:8787
 }
 
-/* SPA fallback pre React Router bez deep 404 */
+# SPA fallback pre React Router bez deep 404
 handle {
 	try_files {path} /index.html
 	file_server

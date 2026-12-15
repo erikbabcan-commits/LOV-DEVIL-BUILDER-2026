@@ -63,7 +63,7 @@ function contextBlock(req: GenerateRequest): string {
     Kotvený fence regex: vnútorné ``` (napr. README kódbloky v JSON stringoch)
     sú zapísané s \n ako dva znaky, takže nie sú na začiatku riadku — bez
     kotvenia by ne-greedy regex orezal JSON na prvom vnútornom ```. */
-export function extractJson<T>(text: string): unknown {
+export function extractJson(text: string): unknown {
   let t = text.trim();
   const fence = t.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/);
   if (fence) t = fence[1].trim();

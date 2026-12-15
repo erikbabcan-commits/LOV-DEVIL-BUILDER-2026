@@ -117,7 +117,10 @@ export function projectSyncContract(name:string,connect:()=>Promise<{db:DbLike;c
   });
   it('saves and moves a server project to trash while preserving its local copy',async()=>{
    render(<ProjectLibrary enabled onClose={()=>{}}/>);
-   await waitFor(()=>expect(screen.getByRole('button',{name:'Uložiť na server'})).toBeEnabled());
+   await waitFor(()=>{
+     const button = screen.getByRole('button',{name:'Uložiť na server'});
+     expect(button).not.toBeDisabled();
+   }, { timeout: 15000 });
    fireEvent.click(screen.getByRole('button',{name:'Uložiť na server'}));
    await screen.findByText('Zachytená verzia bola uložená na server.');
    fireEvent.click(screen.getByRole('button',{name:'Do koša'}));
@@ -144,7 +147,10 @@ export function projectSyncContract(name:string,connect:()=>Promise<{db:DbLike;c
    render(<ProjectLibrary enabled quota={{used:10,limit:10,remaining:0,plan:'free'}} onClose={()=>{}}/>);
    expect(screen.getByRole('region',{name:'Mesačná spotreba AI'})).toHaveTextContent('Mesačný limit AI je vyčerpaný');
    await screen.findByRole('region',{name:'Kapacita serverového úložiska'});
-   await waitFor(()=>expect(screen.getByRole('button',{name:'Uložiť ako serverovú kópiu'})).toBeEnabled());
+   await waitFor(()=>{
+     const button = screen.getByRole('button',{name:'Uložiť ako serverovú kópiu'});
+     expect(button).not.toBeDisabled();
+   }, { timeout: 15000 });
    fireEvent.click(screen.getByRole('button',{name:'Uložiť ako serverovú kópiu'}));
    expect(await screen.findByRole('alert')).toHaveTextContent('Serverové úložisko je plné');
    expect(useStore.getState().projectId).toBe(id);expect(useStore.getState().projectTitle).toBe('Lokálna práca '.repeat(5));

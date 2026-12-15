@@ -8,7 +8,7 @@ import {
 } from '../../src/services/ai/jobClient';
 import { deleteJobCache, loadJobCaches, openDb, saveJobCache, DB_VERSION, JOB_CACHE_STORE } from '../../src/services/persistence/db';
 import { selectPersistenceScope } from '../../src/services/persistence/projectStore';
-import { useStore } from '../../src/stores/useAppStore';
+import { useStore, conversationContext } from '../../src/stores/useAppStore';
 import { JOB_NOT_CANCELLABLE_NOTICE } from '../../src/stores/slices/jobClientSlice';
 import { JobTransportStatus } from '../../src/features/workspace/JobTransportStatus';
 import type { AgentEvent } from '../../src/services/ai/types';
@@ -129,6 +129,29 @@ describe('transport state machine', () => {
     await collect(runAgentJob(input, new AbortController().signal));
     expect(fetch.mock.calls.filter(c => c[0] === '/api/agent/jobs')).toHaveLength(1);
     expect(streamAgentEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not fall back to SSE on deterministic 4xx POST /api/agent/jobs rejections', async () => {
+    vi.stubEnv('VITE_AGENT_JOBS_CLIENT', '1');
+    const { AgentJobError } = await import('../../src/services/ai/jobs');
+    const iterated = vi.fn();
+    vi.mocked(streamAgentEvents).mockImplementation(async function* () { iterated(); yield ev.started; });
+    for (const [status, error] of [
+      [400, 'bad_request'],
+      [400, 'secret_in_context'],
+      [401, 'unauthenticated'],
+      [429, 'quota_exceeded'],
+      [429, 'too_many_active_jobs'],
+    ] as const) {
+      stubFetch(() => Response.json({ error }, { status }));
+      const expectedCode = status === 401 ? 'login_required' : error;
+      await expect(collect(runAgentJob(input, new AbortController().signal))).rejects.toMatchObject({
+        code: expectedCode,
+        status,
+      });
+      await expect(collect(runAgentJob(input, new AbortController().signal))).rejects.toBeInstanceOf(AgentJobError);
+      expect(iterated).not.toHaveBeenCalled();
+    }
   });
 
   it('keeps typed contract codes from POST /api/agent/jobs (429 too_many_active_jobs is not rate_limit)', async () => {
@@ -317,5 +340,26 @@ describe('store + UI', () => {
     act(() => useStore.getState().setJobTransport('idle'));
     expect(useStore.getState().activeJobId).toBeNull();
     expect(screen.queryByRole('button', { name: 'Zrušiť prebiehajúci beh' })).not.toBeInTheDocument();
+  });
+
+  it('bounds conversationContext turns and rejects >4000 char prompts before hitting the network', async () => {
+    const longMsg = 'x'.repeat(5000);
+    const turns = Array.from({ length: 520 }, (_, i) => ({
+      id: 'm-' + i,
+      role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      text: i === 519 ? longMsg : 'turn-' + i,
+    }));
+    const bounded = conversationContext(turns);
+    expect(bounded).toHaveLength(512);
+    expect(bounded[0].content).toBe('turn-8');
+    expect(bounded[511].content).toHaveLength(4000);
+
+    useStore.getState().newProject();
+    const fetch = stubFetch(() => new Response('{}', { status: 500 }));
+    const toast = vi.spyOn(useStore.getState(), 'toast');
+    await useStore.getState().generateWithAi('p'.repeat(4001), 'auto');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(streamAgentEvents).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('4000'), 'warn');
   });
 });

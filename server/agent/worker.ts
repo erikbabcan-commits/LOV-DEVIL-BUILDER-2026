@@ -159,12 +159,19 @@ export class AgentWorker {
     const abort = new AbortController();
     agentRunAbort.set(id, abort);
     const timeout = setTimeout(() => abort.abort(new ProviderError('timeout')), this.o.requestTimeoutMs ?? 120_000);
-    const counter = countingProvider(createProviderRun(route, null, { userId: job.ownerId, id, kind: 'generation' }, this.o.resilience).provider);
     const pending: AgentEvent[] = [];
     let terminal: AgentEvent | null = null;
     let stage: AgentEvent | null = null;
     let thrown: unknown;
     const flush = async () => { if (pending.length) await store.appendEvents(id, pending.splice(0)).catch(() => {}); };
+    const counter = countingProvider(createProviderRun(route, null, { userId: job.ownerId, id, kind: 'generation' }, {
+      ...this.o.resilience,
+      onUpdate: event => {
+        const checked = AgentEventSchema.safeParse(event);
+        if (checked.success) pending.push(checked.data);
+        this.o.resilience?.onUpdate?.(event);
+      },
+    }).provider);
     try {
       try {
         for await (const raw of runAgent(input.request, { runId: id, provider: counter.provider, signal: abort.signal, maxFiles: this.o.maxFiles ?? 40, intentPromptVersion })) {

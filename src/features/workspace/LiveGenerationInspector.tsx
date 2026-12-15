@@ -21,13 +21,10 @@ export function LiveGenerationInspector() {
 
   if (!generating) return null;
 
-  const seconds = (elapsedMs / 1000).toFixed(1);
   const minutes = Math.floor(elapsedMs / 60000);
   const formattedSec = (elapsedMs % 60000 / 1000).toFixed(1).padStart(4, '0');
   const timerStr = `${String(minutes).padStart(2, '0')}:${formattedSec}s`;
   
-  // Calculate simulated or dynamic streaming rate based on activity
-  const estimatedTokens = Math.min(1800, Math.floor(elapsedMs * 0.052));
   const rateStr = elapsedMs > 500 ? '52 tok/s' : 'inicializácia…';
 
   const fileName = activeGeneratingFile

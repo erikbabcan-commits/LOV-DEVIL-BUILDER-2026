@@ -73,4 +73,23 @@ describe('bounded and fully metered provider retry',()=>{
   it('parses Retry-After seconds and HTTP dates without negative or non-finite delays',()=>{
     expect(retryAfter('1.25')).toBe(1250);expect(retryAfter('Thu, 01 Jan 1970 00:00:05 GMT',1000)).toBe(4000);expect(retryAfter('invalid')).toBeNull();expect(retryAfter('-5')).toBeNull();
   });
+  it('createProviderRun falls back immediately on 429 (headerless or with Retry-After) and timeout without replaying partial streams',async()=>{
+    for(const failure of [new ProviderError('rate_limited'),new ProviderError('rate_limited',1500),new ProviderError('timeout')]){
+      const primary=stub('primary'),backup=stub('backup'),events:ProviderUpdate[]=[];
+      vi.mocked(primary.complete).mockRejectedValueOnce(failure);
+      const run=createProviderRun([{id:'a',label:'A',provider:primary},{id:'b',label:'B',provider:backup}],null,{userId:'alice',id:crypto.randomUUID(),kind:'generation'},{...options(),onUpdate:e=>events.push(e)});
+      expect(await run.provider.complete([])).toEqual(result);
+      expect(primary.complete).toHaveBeenCalledOnce();
+      expect(backup.complete).toHaveBeenCalledOnce();
+      expect(events).toMatchObject([{type:'provider_update',reason:'fallback',provider:'backup'}]);
+    }
+    const solo=stub('solo');vi.mocked(solo.complete).mockRejectedValueOnce(new ProviderError('timeout'));
+    await expect(createProviderRun([{id:'a',label:'A',provider:solo}],null,{userId:'alice',id:crypto.randomUUID(),kind:'generation'},options()).provider.complete([])).rejects.toMatchObject({kind:'timeout'});
+    expect(solo.complete).toHaveBeenCalledOnce();
+    const partial=stub('partial'),safeBackup=stub('backup'),backupStream=vi.spyOn(safeBackup,'stream');
+    partial.stream=async function*(){yield{delta:'half'};throw new ProviderError('timeout');};
+    const received:CompletionChunk[]=[];
+    await expect((async()=>{for await(const c of createProviderRun([{id:'a',label:'A',provider:partial},{id:'b',label:'B',provider:safeBackup}],null,{userId:'alice',id:crypto.randomUUID(),kind:'generation'},options()).provider.stream([]))received.push(c);})()).rejects.toMatchObject({kind:'timeout'});
+    expect(received).toEqual([{delta:'half'}]);expect(backupStream).not.toHaveBeenCalled();
+  });
 });

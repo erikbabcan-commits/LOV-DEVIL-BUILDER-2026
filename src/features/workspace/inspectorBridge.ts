@@ -13,6 +13,7 @@ export interface InspectedElement {
 export const INSPECTOR_MESSAGE_TYPE = 'VORKEI_INSPECT_ELEMENT' as const;
 export const INSPECTOR_SET_MODE_TYPE = 'VORKEI_SET_EDIT_MODE' as const;
 export const INSPECTOR_CLEAR_TYPE = 'VORKEI_CLEAR_INSPECTION' as const;
+export const INSPECTOR_TEXT_EDIT_TYPE = 'VORKEI_INLINE_TEXT_EDIT' as const;
 
 export function getInspectorBridgeScript(initialEditMode = false): string {
   return `<script id="__vorkei_inspector_bridge">
@@ -151,8 +152,53 @@ export function getInspectorBridgeScript(initialEditMode = false): string {
     } catch (err) {}
   }
 
+  function onDblClick(e) {
+    if (!active) return;
+    var target = e.target;
+    if (!target || target === overlay || target === badge || target === document.documentElement || target === document.body) return;
+    if (target.children && target.children.length > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    var original = target.innerText;
+    target.setAttribute('contenteditable', 'true');
+    target.focus();
+
+    function commit() {
+      target.removeAttribute('contenteditable');
+      target.removeEventListener('blur', commit);
+      target.removeEventListener('keydown', onKeyDown);
+      var next = target.innerText;
+      if (next !== original) {
+        try {
+          window.parent.postMessage({
+            type: 'VORKEI_INLINE_TEXT_EDIT',
+            from: original,
+            to: next,
+            selector: getCssSelector(target),
+            tag: target.tagName.toLowerCase()
+          }, '*');
+        } catch (err) {}
+      }
+    }
+
+    function onKeyDown(ke) {
+      if (ke.key === 'Enter' && !ke.shiftKey) {
+        ke.preventDefault();
+        target.blur();
+      } else if (ke.key === 'Escape') {
+        target.innerText = original;
+        target.blur();
+      }
+    }
+
+    target.addEventListener('blur', commit);
+    target.addEventListener('keydown', onKeyDown);
+  }
+
   window.addEventListener('mousemove', onMouseMove, true);
   window.addEventListener('click', onClick, true);
+  window.addEventListener('dblclick', onDblClick, true);
 
   window.addEventListener('message', function(ev) {
     if (!ev.data) return;

@@ -8,7 +8,7 @@
  *  - Post-success: "Open on GitHub ↗" + "Copy clone URL" buttons
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { apiUrl } from '../../lib/api';
 import { checkGitHubAuth } from '../../services/export/githubExport';
 
@@ -75,6 +75,9 @@ export function OneClickExportModal({
   githubUsername,
 }: OneClickExportModalProps) {
   const [repoName, setRepoName] = useState(() => slugify(projectTitle));
+  const [repositories, setRepositories] = useState<Array<{ id: number; name: string; fullName: string; private: boolean; htmlUrl: string }>>([]);
+  const [repositoriesLoading, setRepositoriesLoading] = useState(false);
+  const [repositoriesError, setRepositoriesError] = useState<string | null>(null);
   const [isPrivate, setIsPrivate] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [step, setStep] = useState<ExportStep>('idle');
@@ -89,6 +92,35 @@ export function OneClickExportModal({
 
   const webhookProvider = webhookUrl ? detectProvider(webhookUrl) : null;
   const webhookValid = !webhookUrl || webhookProvider !== null;
+
+  useEffect(() => {
+    if (!githubAuthenticated) {
+      setRepositories([]);
+      setRepositoriesError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setRepositoriesLoading(true);
+    setRepositoriesError(null);
+    fetch(apiUrl('/api/github/repos?per_page=50&visibility=all'), {
+      credentials: 'include',
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+      .then(async response => {
+        const data = await response.json().catch(() => ({})) as { repos?: typeof repositories; error?: string };
+        if (!response.ok) throw new Error(data.error || 'Nepodarilo sa načítať repozitáre');
+        setRepositories(Array.isArray(data.repos) ? data.repos : []);
+      })
+      .catch(error => {
+        if (!controller.signal.aborted)
+          setRepositoriesError(error instanceof Error ? error.message : 'Nepodarilo sa načítať repozitáre');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRepositoriesLoading(false);
+      });
+    return () => controller.abort();
+  }, [githubAuthenticated]);
 
   const handleExport = useCallback(async () => {
     if (!repoNameValid || !webhookValid || step !== 'idle') return;
@@ -237,6 +269,37 @@ export function OneClickExportModal({
           </div>
         ) : (
           <>
+            {githubAuthenticated && (
+              <div className="oce-label">
+                Moje GitHub repozitáre
+                {repositoriesLoading ? (
+                  <span className="oce-optional"> načítavam…</span>
+                ) : repositoriesError ? (
+                  <span className="oce-err-hint">{repositoriesError}</span>
+                ) : repositories.length === 0 ? (
+                  <span className="oce-optional"> žiadne repozitáre</span>
+                ) : (
+                  <select
+                    className="oce-input"
+                    value=""
+                    disabled={step !== 'idle'}
+                    onChange={(event) => {
+                      const repo = repositories.find(item => item.fullName === event.target.value);
+                      if (!repo) return;
+                      setRepoName(repo.name);
+                      setIsPrivate(repo.private);
+                    }}
+                  >
+                    <option value="">Nový repozitár alebo vyber existujúci</option>
+                    {repositories.map(repo => (
+                      <option key={repo.id} value={repo.fullName}>
+                        {repo.fullName}{repo.private ? ' (private)' : ' (public)'}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
             {/* Repo name */}
             <label className="oce-label">
               Názov repozitára

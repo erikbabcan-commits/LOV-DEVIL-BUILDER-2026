@@ -49,6 +49,31 @@ export interface GitHubAuthState {
   blockReason?: string;
 }
 
+export interface GitHubRepository {
+  id: number;
+  name: string;
+  fullName: string;
+  private: boolean;
+  htmlUrl: string;
+  defaultBranch: string | null;
+  updatedAt: string | null;
+}
+
+export async function listGitHubRepositories(signal?: AbortSignal): Promise<{ repos: GitHubRepository[]; error?: string }> {
+  try {
+    const response = await fetch(apiUrl('/api/github/repos?per_page=50&visibility=all'), {
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+    });
+    const data = await response.json().catch(() => ({})) as { repos?: GitHubRepository[]; error?: string };
+    if (!response.ok) return { repos: [], error: data.error || 'Nepodarilo sa načítať repozitáre' };
+    return { repos: Array.isArray(data.repos) ? data.repos : [] };
+  } catch {
+    return { repos: [], error: 'GitHub repozitáre momentálne nie sú dostupné' };
+  }
+}
+
 /** Validates repository name */
 export function isValidRepoName(name: string): boolean {
   if (!name || name.length < 1 || name.length > 100) return false;

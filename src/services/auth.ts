@@ -62,6 +62,8 @@ async function post(path: string, body: unknown): Promise<{ ok: boolean; error?:
 export const authApi = {
   login: (email: string, password: string) => post('/api/auth/login', { email, password }),
   register: (email: string, password: string) => post('/api/auth/register', { email, password }),
+  forgotPassword: (email: string) => post('/api/auth/forgot-password', { email }),
+  resetPassword: (token: string, password: string) => post('/api/auth/reset-password', { token, password }),
   logout: () => post('/api/auth/logout', {}),
   googleStatus: async (): Promise<{ configured: boolean; clientId: string | null }> => {
     try {

@@ -17,6 +17,22 @@ export interface MistralConfig {
 /** Agent id z Mistral Console: "ag:" + UUID hex s pomlčkami. */
 export const MISTRAL_AGENT_ID_PATTERN = /^ag:[0-9a-fA-F-]{8,64}$/;
 
+function textContent(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map(block => {
+      if (typeof block === 'string') return block;
+      if (!block || typeof block !== 'object') return '';
+      const value = block as { type?: unknown; text?: unknown; content?: unknown };
+      if (typeof value.text === 'string') return value.text;
+      if (typeof value.content === 'string') return value.content;
+      return '';
+    })
+    .filter(Boolean)
+    .join('');
+}
+
 export class MistralProvider implements AIProvider {
   readonly name = 'mistral';
   readonly model: string;
@@ -55,11 +71,11 @@ export class MistralProvider implements AIProvider {
     const res = await this.transport.postChat(this.body(messages, { ...opts, stream: false }), opts?.signal);
     await assertProviderResponse(res);
     const data = (await readJson(res)) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
       model?: string;
     };
-    const text = data.choices?.[0]?.message?.content ?? '';
+    const text = textContent(data.choices?.[0]?.message?.content);
     if (!text) throw new Error('mistral: prázdna odpoveď');
     const usage = { promptTokens: data.usage?.prompt_tokens, completionTokens: data.usage?.completion_tokens };
     return {
@@ -91,13 +107,14 @@ export class MistralProvider implements AIProvider {
           if (!s.startsWith('data:')) continue;
           const payload = s.slice(5).trim();
           if (payload === '[DONE]') return;
-          let j: { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number }; choices?: Array<{ delta?: { content?: string }; finish_reason?: string }> };
+          let j: { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number }; choices?: Array<{ delta?: { content?: unknown }; finish_reason?: string }> };
           try { j = JSON.parse(payload); } catch { continue; }
           const ch = j.choices?.[0];
           const usage = { promptTokens: j.usage?.prompt_tokens, completionTokens: j.usage?.completion_tokens };
           const model = safeModel(j.model) ?? undefined;
           if (validUsage(usage)) yield { usage, model };
-          if (ch?.delta?.content) yield { delta: ch.delta.content, model };
+          const delta = textContent(ch?.delta?.content);
+          if (delta) yield { delta, model };
           if (ch?.finish_reason) yield { finishReason: ch.finish_reason === 'stop' ? 'stop' : ch.finish_reason === 'length' ? 'length' : 'error', model };
         }
       }

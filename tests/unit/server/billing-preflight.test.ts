@@ -193,7 +193,8 @@ describe("read-only billing provider preflight", () => {
 
 const repo = resolve(import.meta.dirname, "../../.."), cli = join(repo, "node_modules/tsx/dist/cli.mjs");
 function run(args: string[], environment: Record<string, string> = {}, cwd = repo) {
-  const result = spawnSync(process.execPath, [cli, join(repo, "scripts/billing-preflight.ts"), ...args], {
+  const node20Path = process.env.NODE_20_PATH || process.execPath;
+  const result = spawnSync(node20Path, [cli, join(repo, "scripts/billing-preflight.ts"), ...args], {
     cwd, encoding: "utf8", timeout: 15000,
     env: { PATH: process.env.PATH, NODE_ENV: "test", MISTRAL_API_KEY: "", ...environment },
   });

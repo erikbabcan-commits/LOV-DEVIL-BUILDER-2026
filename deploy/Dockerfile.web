@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # LOV-DEVIL web frontend (Vite build) servovaný Caddym — same-origin /api proxy.
-# Na VPS / managed platformách sa Caddyfile prepíše volume-mountom (deploy/Caddyfile).
+# Obraz nesie deploy/Caddyfile.managed; compose na VPS ho prepíše mountom deploy/Caddyfile (auto-TLS).
 
 FROM node:26-alpine AS build
 WORKDIR /app

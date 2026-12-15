@@ -77,8 +77,8 @@ export function EditorDashboard() {
 
   const edSave = () => {
     const ta = document.getElementById('edCodeTa') as HTMLTextAreaElement | null;
-    if (ta) st.saveEdFile(ta.value);
-    else if (activeFile) st.saveEdFile(activeFile.content);
+    if (ta) void st.saveEdFile(ta.value);
+    else if (activeFile) void st.saveEdFile(activeFile.content);
   };
 
   return (

@@ -5,7 +5,6 @@ import { LoginScreen } from '../../src/components/LoginScreen';
 import { LandingPage } from '../../src/features/landing/LandingPage';
 import { AiModelMenu } from '../../src/components/AiModelMenu';
 import { useStore } from '../../src/stores/useAppStore';
-import { authApi } from '../../src/services/auth';
 import { streamAgentEvents, NetworkError } from '../../src/services/ai/client';
 
 vi.mock('../../src/services/ai/client', async importOriginal => ({
@@ -24,7 +23,7 @@ const catalogFixture = {
 beforeEach(() => {
   useStore.getState().newProject();
   vi.mocked(streamAgentEvents).mockReset();
-  try { sessionStorage.clear(); } catch {}
+  try { sessionStorage.clear(); } catch { /* ignore unavailable sessionStorage in test env */ }
   useStore.setState({
     model: 'Instant Draft',
     aiModelId: undefined,

@@ -8,7 +8,7 @@ describe('AI client limits and SSE lifecycle',()=>{
   it.each([
     [429,'quota_exceeded','quota_exceeded'],[429,'rate_limit','rate_limit'],[429,'BUDGET_EXCEEDED','run_budget'],
     [503,'quota_unavailable','quota_unavailable'],[503,'ai_disabled','ai_disabled'],[503,'unrecognized','service_unavailable'],
-    [413,'context_limit','context_limit'],[400,'secret_in_context','secret_in_context'],[401,'unauthenticated','login_required'],[403,'csrf_required','access_denied'],[400,'bad_request','invalid_request'],[413,'agent_input_limit','input_limit'],
+    [413,'context_limit','context_limit'],[400,'secret_in_context','secret_in_context'],[401,'unauthenticated','login_required'],[403,'csrf_required','access_denied'],[403,'origin_not_allowed','origin_not_allowed'],[400,'bad_request','invalid_request'],[413,'agent_input_limit','input_limit'],
   ] as const)('maps HTTP %s/%s to a useful bounded error',async(status,error,code)=>{
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({error,message:'private-server-secret'}, {status})));
     const result=collect();await expect(result).rejects.toMatchObject({code});
