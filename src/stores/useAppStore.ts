@@ -1214,7 +1214,7 @@ export const useStore = create<AppState>((set, get) => ({
     if (!connection.authenticated) {
       get().toast('GitHub export: najprv pripoj GitHub.', 'warn');
       const tryConnect = confirm('Chcete sa pripojiť k GitHub?');
-      if (tryConnect) void startGitHubConnect();
+      if (tryConnect) void startGitHubConnect().catch(e => get().toast('GitHub pripojenie zlyhalo: ' + (e instanceof Error ? e.message : String(e)), 'err'));
       return;
     }
 

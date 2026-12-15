@@ -142,6 +142,10 @@ export async function startGitHubConnect(): Promise<void> {
     window.location.assign(result.authorizationUrl);
     return;
   }
+  // Bez serverového OAuth by navigácia skončila na surovom JSON 503 — povedz to v UI.
+  const state = await checkGitHubAuth();
+  if (!state.configured)
+    throw new GitHubConnectError('not_configured', 'GitHub integrácia nie je na serveri nastavená (chýba OAuth konfigurácia).');
   initiateGitHubAuth();
 }
 

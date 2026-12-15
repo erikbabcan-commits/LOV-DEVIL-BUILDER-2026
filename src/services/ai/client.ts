@@ -34,6 +34,7 @@ const requestMessages = {
   ai_disabled: 'AI generovanie je teraz vypnuté. Môžeš pokračovať v Instant Draft režime.',
   login_required: 'Prihlásenie vypršalo. Znovu sa prihlás; lokálna práca zostala zachovaná.',
   access_denied: 'Server odmietol prístup k AI. Over prihlásenie a obnov stránku.',
+  origin_not_allowed: 'Server nedôveruje adrese, z ktorej aplikáciu otváraš (CORS). Otvor ju z povolenej adresy alebo ju pridaj do GITHUB_ALLOWED_ORIGINS.',
   secret_in_context: 'Prompt alebo kontext obsahuje možné prihlasovacie údaje. Odstráň ich pred odoslaním AI.',
   invalid_model: 'Vybraný model alebo záložné modely už nie sú dostupné. Obnov ponuku modelov a vyber znova.',
   invalid_request: 'Požiadavku AI sa nepodarilo prijať. Skontroluj prompt a kontext projektu.',
@@ -76,7 +77,7 @@ export async function* streamAgentEvents(input: GenerateInput, signal: AbortSign
     const code = body && typeof body === 'object' && 'error' in body ? body.error : null;
     if (res.status === 503 && code === 'ai_not_configured') throw new AiNotConfiguredError();
     if (res.status === 401) throw new AiRequestError('login_required', false);
-    if (res.status === 403) throw new AiRequestError('access_denied', false);
+    if (res.status === 403) throw new AiRequestError(code === 'origin_not_allowed' ? 'origin_not_allowed' : 'access_denied', false);
     if (res.status === 429) {
       if (code === 'quota_exceeded') { notifyAiQuotaChanged(); throw new AiRequestError('quota_exceeded', false); }
       throw new AiRequestError(code === 'BUDGET_EXCEEDED' ? 'run_budget' : 'rate_limit', true);

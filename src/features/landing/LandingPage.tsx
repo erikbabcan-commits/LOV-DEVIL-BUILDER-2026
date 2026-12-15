@@ -186,8 +186,8 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
       try {
         const { startGitHubConnect } = await import('../../services/githubConnect');
         await startGitHubConnect();
-      } catch {
-        useStore.getState().toast('GitHub pripojenie zlyhalo', 'error');
+      } catch (e) {
+        useStore.getState().toast(e instanceof Error && e.message ? e.message : 'GitHub pripojenie zlyhalo', 'error');
       }
     }
   };

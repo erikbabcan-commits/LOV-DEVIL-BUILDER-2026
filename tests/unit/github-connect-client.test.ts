@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { captureGitHubCallback, getGitHubConnection, probeBridgeConfigured, GitHubConnectError } from '../../src/services/githubConnect';
+import { captureGitHubCallback, getGitHubConnection, probeBridgeConfigured, startGitHubConnect, GitHubConnectError } from '../../src/services/githubConnect';
 
 function mockFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => handler(String(input), init));
@@ -99,5 +99,15 @@ describe('bridgeRequest error mapping', () => {
     await expect(disconnectGitHub()).rejects.toMatchObject({ code: 'github_nonce_required' });
     await expect(disconnectGitHub()).rejects.toBeInstanceOf(GitHubConnectError);
     await expect(disconnectGitHub()).rejects.toThrow('Prepojenie vypršalo alebo patrí inému účtu. Začni znova.');
+  });
+});
+
+describe('startGitHubConnect bez serverovej konfigurácie', () => {
+  it('nenavigujeme na surový 503 JSON, ale vyhodíme not_configured', async () => {
+    mockFetch(() => Response.json({ authenticated: false, configured: false }));
+    const nav = vi.fn();
+    vi.stubGlobal('location', { set href(v: string) { nav(v); }, assign: nav });
+    await expect(startGitHubConnect()).rejects.toMatchObject({ code: 'not_configured' });
+    expect(nav).not.toHaveBeenCalled();
   });
 });
