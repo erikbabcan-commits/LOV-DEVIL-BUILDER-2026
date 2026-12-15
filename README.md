@@ -93,7 +93,7 @@ Frontend repozitára možno nasadiť na Vercel ako samostatnú statickú apliká
 - **Framework Preset**: Vite
 - **Build Command**: `npm run build` (vykonáva `tsc --noEmit && vite build`)
 - **Output Directory**: `dist`
-- **SPA Routing**: Konfigurácia v `vercel.json` zabezpečuje fallback na `/index.html` pre klientske cesty a zároveň striktne vynecháva `/api` a `/api/*` požiadavky, aby nedochádzalo k ich nechcenému prepisovaniu na HTML.
+- **SPA Routing**: Vercel sa nepoužíva a `vercel.json` bol odstránený. SPA fallback na `/index.html` musí zabezpečiť hostingový server (Caddy vo `deploy/Caddyfile`), pričom `/api/*` sa proxyuje na backend.
 
 **Verejné premenné prostredia (Environment Variables):**
 - `VITE_API_BASE_URL` *(voliteľné)*: Verejná adresa produkčného backendového API (napr. `https://api.lov-devil.sk`).
