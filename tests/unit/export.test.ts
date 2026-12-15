@@ -2,7 +2,7 @@
    Tests for ZIP export and GitHub export functionality
 */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   isSafeExportPath,
   validateExportFiles,

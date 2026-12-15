@@ -1,5 +1,8 @@
 # LOV-DEVIL full-stack na VPS: app (Hono API) + web (Caddy: static UI + /api proxy + auto SSL)
-# Spustenie: cd deploy && cp .env.example .env && docker compose up -d --build
+# Spustenie (jeden env súbor v koreni repozitára, nie deploy/.env):
+#   cp deploy/.env.example .env && chmod 600 .env     # doplň hodnoty
+#   cd deploy && docker compose --env-file ../.env up -d --build
+# `--env-file ../.env` dodá compose substitúciu (SITE_ADDRESS); rovnaký súbor číta API cez `env_file`.
 # Build kontext je repozitár root (..) — .dockerignore tam musí byť.
 
 services:
@@ -8,12 +11,13 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
-    # Secrets číta z koreňového .env (MISTRAL_API_KEY, GITHUB_*, ...)
+    # Secrets číta z koreňového .env (NODE_ENV, DATABASE_URL, JWT_SECRET, MISTRAL_API_KEY, GITHUB_*, ...)
     env_file:
       - ../.env
     environment:
       GITHUB_SESSION_DIR: /data/sessions
-      # NODE_ENV nesmie byt production — guarda v server/index.ts (public deploy block)
+      # NODE_ENV=production patrí do .env: zapína server/production.ts, ktorý pri štarte odmietne
+      # nekompletnú konfiguráciu (zoznam povinných premenných: deploy/.env.example).
     expose:
       - "8787"
     volumes:

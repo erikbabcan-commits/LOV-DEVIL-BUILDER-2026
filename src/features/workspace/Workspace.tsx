@@ -201,6 +201,8 @@ export function Workspace() {
   ]);
 
   /* Odchytávanie správ z inšpektora a runtime error boundary z preview iframe */
+  const { setInspectedElement, setPromptDraft, setRuntimeCrash, log, toast, triggerAiRuntimeRepair } = st;
+
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       if (!ev.data || typeof ev.data !== 'object') return;
@@ -208,7 +210,7 @@ export function Workspace() {
       // 1. Inšpektor elementov
       if (ev.data.type === INSPECTOR_MESSAGE_TYPE) {
         const { tag, text, selector, outerHTML } = ev.data as { type: string } & InspectedElement;
-        st.setInspectedElement({ tag, text, selector, outerHTML });
+        setInspectedElement({ tag, text, selector, outerHTML });
 
         // Predvyplnenie prompt draftu podľa požiadavky 3
         const snippet = text ? ` ("${text.length > 35 ? text.slice(0, 32) + '…' : text}")` : '';
@@ -223,7 +225,7 @@ export function Workspace() {
         } else {
           nextDraft = current;
         }
-        st.setPromptDraft(nextDraft);
+        setPromptDraft(nextDraft);
 
         // Focus na #promptInput
         if (inputRef.current) {
@@ -238,15 +240,15 @@ export function Workspace() {
       // 1b. Inline text editácia (dblclick contenteditable)
       if (ev.data.type === INSPECTOR_TEXT_EDIT_TYPE) {
         const { tag, from, to } = ev.data as { tag?: string; from?: string; to?: string };
-        st.log(`[Inline Edit] <${tag ?? 'el'}>: "${from ?? ''}" → "${to ?? ''}"`, 'info');
-        st.toast('Text upravený v náhľade', 'ok');
+        log(`[Inline Edit] <${tag ?? 'el'}>: "${from ?? ''}" → "${to ?? ''}"`, 'info');
+        toast('Text upravený v náhľade', 'ok');
         return;
       }
 
       // 2. Detekcia runtime chyby (pasívny zber & banner)
       if (ev.data.type === RUNTIME_ERROR_DETECTED_TYPE) {
         const payload = ev.data as { type: string } & RuntimeCrashPayload;
-        st.setRuntimeCrash({
+        setRuntimeCrash({
           message: payload.message,
           stack: payload.stack,
           component: payload.component,
@@ -255,14 +257,14 @@ export function Workspace() {
           colno: payload.colno,
           timestamp: payload.timestamp || Date.now()
         });
-        st.log(`[Preview Error] ${payload.message}`, 'error');
+        log(`[Preview Error] ${payload.message}`, 'error');
         return;
       }
 
       // 3. 1-Click AI oprava z crash overlayu v iframe
       if (ev.data.type === RUNTIME_CRASH_MESSAGE_TYPE) {
         const payload = ev.data as { type: string } & RuntimeCrashPayload;
-        void st.triggerAiRuntimeRepair({
+        void triggerAiRuntimeRepair({
           message: payload.message,
           stack: payload.stack,
           component: payload.component,
@@ -277,7 +279,7 @@ export function Workspace() {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [st.setInspectedElement, st.setPromptDraft, st.setRuntimeCrash, st.log, st.triggerAiRuntimeRepair]);
+  }, [setInspectedElement, setPromptDraft, setRuntimeCrash, log, toast, triggerAiRuntimeRepair]);
 
   /* applyViewport port: auto-fit scale, rovnaký výpočet ako legacy */
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -581,7 +583,7 @@ export function Workspace() {
                   <button className="back" id="backToLive" onClick={st.backToLive}>Späť na live verziu</button>
                 </div>
               )}
-              {st.sandboxBuilding ? <div className="product-empty" role="status"><span className="spinner" /><h3>Pripravujem tvoj náhľad…</h3><p>Kompilujem súbory projektu.</p><button className="btn-ghost" onClick={st.stopSandbox}>Zrušiť build</button></div> : st.sandboxErrors.length ? <div className="product-empty" role="alert"><h3>Náhľad sa nepodarilo zostaviť.</h3>{st.sandboxErrors.map((error, index) => <p key={index}>{error.file}: {error.message}</p>)}<BuildRepairAction /><button className="btn-ghost" onClick={() => void st.runSandbox()}>Skúsiť znova</button></div> : needsCompile ? <div className="product-empty"><h3>Tvoj projekt je pripravený.</h3><p>Spusti náhľad a vyskúšaj jeho funkcie.</p><button className="btn-primary" onClick={() => void st.runSandbox()}>Spustiť náhľad</button></div> : html ? (
+              {st.sandboxBuilding ? <div className="product-empty" role="status"><span className="spinner" /><h3>Pripravujem tvoj náhľad…</h3><p>Kompilujem súbory projektu.</p><button className="btn-ghost" onClick={st.stopSandbox}>Zrušiť build</button></div> : st.sandboxErrors.length ? <div className="product-empty" role="alert"><h3>Náhľad sa nepodarilo zostaviť.</h3>{st.sandboxErrors.map((error, index) => <p key={index}>{error.file}: {error.message}</p>)}<BuildRepairAction /><button className="btn-ghost" onClick={() => void st.runSandbox()}>Skúsiť znova</button></div> : needsCompile ? <div className="product-empty"><h3>Tvoj projekt je pripravený.</h3><p>Spusti náhľad a vyskúšaj jeho funkcie.</p><button className="btn-primary" onClick={() => void st.runSandbox()}>Spustiť náhľad</button></div> : html && (snapshot?.kind !== 'git-import' || st.tab === 'preview') ? (
                 <div className="device" id="device" style={{ width: deviceW, height: 'calc(100% - 8px)' }}>
                   {/* Compiled HTML keeps CSP form-action 'none'; allow-forms lets local React submit handlers run. */}
                   <iframe id="previewFrame" key={(st.sandboxHtml ? 'compiled-' : 'html-') + previewRevision} srcDoc={previewDocument} sandbox={st.sandboxHtml ? 'allow-scripts allow-forms' : 'allow-scripts'} title="Live preview" />

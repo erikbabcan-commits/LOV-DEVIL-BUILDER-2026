@@ -5,6 +5,8 @@ import { Pool } from 'pg';
    zlyhá už pri štarte servera (fail-fast, nie za letu). */
 
 export interface DbLike {
+  // Rows are untyped driver output; every caller narrows them to its own row type (e.g. UserRow, JobRow).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- intentional: generic driver rows
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>;
   /** Must pin one connection for the entire transaction. Project writes fail
    * closed if this capability is absent; never emulate BEGIN across pool.query. */

@@ -1,11 +1,10 @@
 // @vitest-environment node
-import { describe, it, expect, vi } from 'vitest';
-import { z } from 'zod';
+import { describe, it, expect } from 'vitest';
 import { validateFiles } from '../../../server/agent/run';
 import { isSafePath, withinSizeLimits } from '../../../server/security/pathGuard';
 import { requestPlan, requestFiles, extractJson } from '../../../server/agent/prompts';
-import { MistralProvider, makeFetchTransport } from '../../../server/providers/mistral';
-import { createApp, makeProvider, makeRateLimiter } from '../../../server/index';
+import { MistralProvider } from '../../../server/providers/mistral';
+import { createApp, makeRateLimiter } from '../../../server/index';
 import type { ProviderTransport } from '../../../server/providers/types';
 import type { ServerConfig } from '../../../server/index';
 

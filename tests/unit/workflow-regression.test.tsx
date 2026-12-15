@@ -5,7 +5,6 @@ import { LoginScreen } from '../../src/components/LoginScreen';
 import { LandingPage } from '../../src/features/landing/LandingPage';
 import { AiModelMenu } from '../../src/components/AiModelMenu';
 import { useStore } from '../../src/stores/useAppStore';
-import { authApi } from '../../src/services/auth';
 import { streamAgentEvents, NetworkError } from '../../src/services/ai/client';
 
 vi.mock('../../src/services/ai/client', async importOriginal => ({

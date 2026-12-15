@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import 'fake-indexeddb/auto';
 import { useStore } from '../../src/stores/useAppStore';
 import { Workspace } from '../../src/features/workspace/Workspace';

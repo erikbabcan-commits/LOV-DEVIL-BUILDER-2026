@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { dbFromPool } from '../../../server/db/pool';
 import { registerProjectByteLength } from '../../helpers/projectMemoryDb';
 import { applyMigrations } from '../../../server/db/migrate';
-import { InMemoryAgentJobStore, PostgresAgentJobStore, agentRunAbort, jobsRouter } from '../../../server/agent/jobs';
+import { InMemoryAgentJobStore, PostgresAgentJobStore, agentRunAbort } from '../../../server/agent/jobs';
 import type { AgentEvent } from '../../../server/agent/schemas';
 import { createApp, makeMockProvider } from '../../../server/index';
 import { signToken } from '../../../server/auth/tokens';
