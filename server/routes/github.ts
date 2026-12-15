@@ -18,7 +18,7 @@
    6. Token refresh and revocation handled server-side
 */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { isSafePath } from '../security/pathGuard';
@@ -82,7 +82,7 @@ function generateStateToken(): string {
   return crypto.randomBytes(32).toString('base64url');
 }
 
-function getSessionIdFromCookie(c: any): string | null {
+function getSessionIdFromCookie(c: Context): string | null {
   const cookie = c.req.header('Cookie') || '';
   // Parse cookie properly - handle multiple cookies separated by semicolons
   const cookies: Record<string, string> = {};
@@ -133,7 +133,7 @@ function deleteSession(sessionId: string): void {
   sessions.delete(sessionId);
 }
 
-function setSessionCookie(c: any, sessionId: string): void {
+function setSessionCookie(c: Context, sessionId: string): void {
   // Build Set-Cookie header with proper serialization
   // HttpOnly is a flag (no value), SameSite needs its value, Secure is a flag
   const parts: string[] = [];
@@ -148,13 +148,13 @@ function setSessionCookie(c: any, sessionId: string): void {
   c.header('Set-Cookie', parts.join('; '));
 }
 
-function clearSessionCookie(c: any): void {
+function clearSessionCookie(c: Context): void {
   c.header('Set-Cookie', `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`);
 }
 
 /* ==================== CSRF Protection ==================== */
 
-function validateCsrfToken(c: any, session: GitHubSession | null): boolean {
+function validateCsrfToken(c: Context, session: GitHubSession | null): boolean {
   // For POST requests, require Origin header to match expected origin
   // and require session cookie to be present
   const origin = c.req.header('Origin');
@@ -181,11 +181,22 @@ interface GitHubApiResponse<T> {
   status?: number;
 }
 
+interface GitHubUserResponse { login: string; avatar_url: string; id: number }
+interface GitHubRepoResponse { full_name: string; default_branch: string; html_url: string }
+interface GitHubRefResponse { object: { sha: string } }
+interface GitHubTreeResponse { sha: string; tree: Array<{ path: string; mode: string; type: string; sha?: string }> }
+interface GitHubShaResponse { sha: string }
+
+function dataOf<T>(response: GitHubApiResponse<T>): T {
+  if (response.data === undefined) throw new Error('GitHub response did not include data');
+  return response.data;
+}
+
 async function githubApiRequest<T>(
   token: string,
   method: string,
   url: string,
-  body?: any
+  body?: unknown
 ): Promise<GitHubApiResponse<T>> {
   try {
     const response = await fetch(url, {
@@ -414,7 +425,7 @@ githubRouter.get('/api/github/auth/callback', async (c) => {
       } as const);
     }
 
-    const userResult = await githubApiRequest<any>(
+    const userResult = await githubApiRequest<GitHubUserResponse>(
       accessToken,
       'GET',
       'https://api.github.com/user'
@@ -611,7 +622,7 @@ githubRouter.post('/api/github/export', async (c) => {
     const token = session.githubToken;
     const username = session.githubUsername;
 
-    const repoCheck = await githubApiRequest<any>(
+    const repoCheck = await githubApiRequest<unknown>(
       token,
       'GET',
       `https://api.github.com/repos/${username}/${repoName}`
@@ -624,7 +635,7 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const repoResponse = await githubApiRequest<any>(
+    const repoResponse = await githubApiRequest<GitHubRepoResponse>(
       token,
       'POST',
       'https://api.github.com/user/repos',
@@ -644,11 +655,11 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const repo = repoResponse.data;
+    const repo = dataOf(repoResponse);
     const repoFullName = repo.full_name;
     const defaultBranch = repo.default_branch || 'main';
 
-    const initialCommitResponse = await githubApiRequest<any>(
+    const initialCommitResponse = await githubApiRequest<GitHubRefResponse>(
       token,
       'GET',
       `https://api.github.com/repos/${repoFullName}/git/refs/heads/${defaultBranch}`
@@ -662,10 +673,10 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const initialRef = initialCommitResponse.data;
+    const initialRef = dataOf(initialCommitResponse);
     const initialCommitSha = initialRef.object.sha;
 
-    const initialTreeResponse = await githubApiRequest<any>(
+    const initialTreeResponse = await githubApiRequest<GitHubTreeResponse>(
       token,
       'GET',
       `https://api.github.com/repos/${repoFullName}/git/trees/${initialCommitSha}`
@@ -679,7 +690,7 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const initialTree = initialTreeResponse.data;
+    const initialTree = dataOf(initialTreeResponse);
     const treeEntries: Array<{
       path: string;
       mode: string;
@@ -719,7 +730,7 @@ githubRouter.post('/api/github/export', async (c) => {
       });
     }
 
-    const newTreeResponse = await githubApiRequest<any>(
+    const newTreeResponse = await githubApiRequest<GitHubShaResponse>(
       token,
       'POST',
       `https://api.github.com/repos/${repoFullName}/git/trees`,
@@ -734,9 +745,9 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const newTree = newTreeResponse.data;
+    const newTree = dataOf(newTreeResponse);
 
-    const commitResponse = await githubApiRequest<any>(
+    const commitResponse = await githubApiRequest<GitHubShaResponse>(
       token,
       'POST',
       `https://api.github.com/repos/${repoFullName}/git/commits`,
@@ -755,9 +766,9 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const newCommit = commitResponse.data;
+    const newCommit = dataOf(commitResponse);
 
-    const refUpdateResponse = await githubApiRequest<any>(
+    const refUpdateResponse = await githubApiRequest<unknown>(
       token,
       'PATCH',
       `https://api.github.com/repos/${repoFullName}/git/refs/heads/${defaultBranch}`,
@@ -772,7 +783,7 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const verifyResponse = await githubApiRequest<any>(
+    const verifyResponse = await githubApiRequest<GitHubRepoResponse>(
       token,
       'GET',
       `https://api.github.com/repos/${repoFullName}`
@@ -786,7 +797,7 @@ githubRouter.post('/api/github/export', async (c) => {
       } as const);
     }
 
-    const branchVerifyResponse = await githubApiRequest<any>(
+    const branchVerifyResponse = await githubApiRequest<GitHubRefResponse>(
       token,
       'GET',
       `https://api.github.com/repos/${repoFullName}/git/refs/heads/${defaultBranch}`
@@ -802,7 +813,7 @@ githubRouter.post('/api/github/export', async (c) => {
 
     return c.json({
       ok: true,
-      repoUrl: verifyResponse.data.html_url,
+      repoUrl: dataOf(verifyResponse).html_url,
       repoFullName,
       defaultBranch,
       commitSha: newCommit.sha,

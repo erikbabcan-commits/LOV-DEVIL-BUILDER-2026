@@ -77,6 +77,8 @@ function projectTypeLabel(kind: string): string | null {
   }
 }
 
+const PROMPT_DRAFT_KEY = 'vorkei_prompt_draft';
+
 export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   const generate = useStore(s => s.generate);
   const isPublic = useStore(s => s.isPublic);
@@ -92,15 +94,15 @@ export function LandingPage({ quota }: { quota?: QuotaInfo }) {
   const [projects, setProjects] = useState<StoredProject[]>([]);
   const [projectTypes, setProjectTypes] = useState<Record<string, string>>({});
 
-  const PROMPT_DRAFT_KEY = 'vorkei_prompt_draft';
-
   // Obnova rozpracovaného promptu zo sessionStorage pri štarte
   useEffect(() => {
     try {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         const saved = window.sessionStorage.getItem(PROMPT_DRAFT_KEY);
-        if (saved && !promptDraft) {
-          setPromptDraft(saved);
+        // Mount-only restore: read the live store value, so no reactive dependency is needed.
+        const store = useStore.getState();
+        if (saved && !store.promptDraft) {
+          store.setPromptDraft(saved);
         }
       }
     } catch { /* ignore unavailable sessionStorage */ }

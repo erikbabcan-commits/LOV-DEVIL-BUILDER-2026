@@ -19,7 +19,7 @@ const REQ1 = '11111111-1111-4111-8111-111111111111';
 const REQ2 = '22222222-2222-4222-8222-222222222222';
 const BP1 = '33333333-3333-4333-8333-333333333333';
 
-function appWith(router: Hono, db: DbLike) {
+function appWith(router: Hono) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     const who = USERS[c.req.header('x-user') ?? ''];
@@ -57,7 +57,7 @@ describe('account closure routes', () => {
   let app: Hono;
   beforeEach(async () => {
     db = await setup();
-    app = appWith(accountClosureRouter(db, () => true), db);
+    app = appWith(accountClosureRouter(db, () => true));
   });
 
   it('rejects unauthenticated access with 401', async () => {
@@ -138,7 +138,7 @@ describe('private blueprint routes', () => {
     db = await setup();
     await db.query(`INSERT INTO private_blueprints (owner_id, id, title, source_project_id, source_snapshot_id, files, file_count)
       VALUES ('alice', $1, 'Alice kit', 'p1', 's1', '[{"name":"src/main.tsx","content":"x"}]'::jsonb, 1)`, [BP1]);
-    app = appWith(privateBlueprintRouter(db, () => true), db);
+    app = appWith(privateBlueprintRouter(db, () => true));
   });
 
   it('requires authentication', async () => {

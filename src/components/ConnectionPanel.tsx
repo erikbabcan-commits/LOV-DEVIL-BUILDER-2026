@@ -51,8 +51,8 @@ export function ConnectionPanel() {
         if (cancelled) return;
         const list = data.repos ?? [];
         setRepos(list);
-        if (list.length > 0 && !selectedRepo) {
-          setSelectedRepo(list[0].fullName);
+        if (list.length > 0) {
+          setSelectedRepo(current => current || list[0].fullName);
         }
       })
       .catch(() => {

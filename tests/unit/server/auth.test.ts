@@ -5,8 +5,7 @@ import { createApp } from '../../../server/index';
 import { dbFromPool, type DbLike } from '../../../server/db/pool';
 import { applyMigrations } from '../../../server/db/migrate';
 import { PostgresQuotaStore, InMemoryQuotaStore, monthWindow } from '../../../server/security/quotaStore';
-import { authRouter, serializeCookie, TOKEN_COOKIE, CSRF_COOKIE } from '../../../server/auth/routes';
-import { makeAuthMiddleware } from '../../../server/auth/middleware';
+import { serializeCookie, TOKEN_COOKIE, CSRF_COOKIE } from '../../../server/auth/routes';
 import { signToken, verifyToken } from '../../../server/auth/tokens';
 import { hashPassword, verifyPassword } from '../../../server/auth/passwords';
 
