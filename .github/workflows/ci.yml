@@ -18,8 +18,8 @@ jobs:
       - name: Install deps (React app)
         run: npm ci
 
-      - name: Static diagnostics (config, hygiene, deps)
-        run: npm run diagnose -- --only config,hygiene,deps --fast
+      - name: Static diagnostics (config, hygiene, imports, deps)
+        run: npm run diagnose -- --only config,hygiene,imports,deps --fast
 
       - name: Install Playwright Chromium (shared)
         run: |

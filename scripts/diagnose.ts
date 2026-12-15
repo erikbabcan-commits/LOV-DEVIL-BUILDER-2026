@@ -22,11 +22,12 @@ import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { builtinModules } from 'node:module';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 type Status = 'pass' | 'warn' | 'fail' | 'skip';
-type Category = 'config' | 'types' | 'lint' | 'hygiene' | 'deps' | 'tests' | 'build';
+type Category = 'config' | 'types' | 'lint' | 'hygiene' | 'imports' | 'deps' | 'tests' | 'build';
 
 interface Finding {
   level: 'warn' | 'fail';
@@ -65,7 +66,7 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(
     'Usage: npm run diagnose -- [--fast] [--strict] [--json] [--no-tests] [--only a,b] [--skip a,b]\n' +
-      'Kategórie: config, types, lint, hygiene, deps, tests, build',
+      'Kategórie: config, hygiene, imports, types, lint, deps, tests, build',
   );
   process.exit(0);
 }
@@ -442,10 +443,100 @@ function checkBuild(): CheckResult {
   return { status: warnLines.length ? 'warn' : 'pass', summary: warnLines.length ? `build OK, ${warnLines.length} varovaní` : 'produkčný build OK', findings, durationMs: Date.now() - start };
 }
 
+// --- imports: importované vs. deklarované závislosti ---
+function checkImports(): CheckResult {
+  const start = Date.now();
+  const findings: Finding[] = [];
+
+  let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
+  try {
+    pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  } catch {
+    return { status: 'fail', summary: 'package.json sa nedá spracovať', findings: [{ level: 'fail', message: 'neplatný package.json' }], durationMs: Date.now() - start };
+  }
+  const runtimeDeps = Object.keys(pkg.dependencies ?? {});
+  const declared = new Set([
+    ...runtimeDeps,
+    ...Object.keys(pkg.devDependencies ?? {}),
+    ...Object.keys(pkg.optionalDependencies ?? {}),
+    ...Object.keys(pkg.peerDependencies ?? {}),
+  ]);
+  const builtins = new Set<string>();
+  for (const b of builtinModules) {
+    builtins.add(b);
+    builtins.add('node:' + b);
+  }
+  // Hranice vnorených pod-projektov (vlastný package.json) — tie majú vlastné závislosti.
+  const nestedRoots = ALL_FILES.filter((f) => f.endsWith('/package.json') && relative(ROOT, f) !== 'package.json').map(
+    (f) => relative(ROOT, f).replace(/package\.json$/, ''),
+  );
+
+  // bare špecifikátor -> názov balíka (@scope/name alebo name), bez subpath
+  const toPackage = (spec: string): string => {
+    if (spec.startsWith('@')) return spec.split('/').slice(0, 2).join('/');
+    return spec.split('/')[0];
+  };
+  const specRe = /(?:import\s+(?:[^'"]*?\s+from\s+)?|export\s+[^'"]*?\s+from\s+|require\s*\(\s*|import\s*\(\s*)['"]([^'"\n]+)['"]/g;
+
+  const used = new Set<string>();
+  const missing = new Map<string, string>(); // balík -> prvá lokalita
+  const scannedTexts: string[] = []; // pre sekundárnu kontrolu dynamických importov
+
+  for (const f of ALL_FILES) {
+    if (!CODE_EXT.has(extname(f))) continue;
+    const rel = relative(ROOT, f);
+    if (rel === 'scripts/diagnose.ts') continue; // tento súbor obsahuje regex vzory ako dáta
+    if (nestedRoots.some((r) => rel.startsWith(r))) continue; // pod-projekt s vlastným package.json
+    const raw = readText(f);
+    if (raw == null) continue;
+    // odstráň komentáre, aby sme nematchovali zakomentované importy
+    const txt = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`])\/\/[^\n]*$/gm, '$1');
+    scannedTexts.push(txt);
+    // Testy zámerne obsahujú fixture import reťazce (napr. čo sandbox spracúva);
+    // reálne rozbité test-importy aj tak odhalí vrstva `tests`.
+    const isTest = /(?:\.spec|\.test|\.chaos)\.[tj]sx?$/.test(rel) || rel.startsWith('tests/') || rel.includes('/tests/');
+    for (const m of txt.matchAll(specRe)) {
+      const spec = m[1];
+      if (spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('#') || spec.startsWith('@/') || spec.includes('${')) continue;
+      if (spec.includes(':') && !spec.startsWith('node:')) continue; // vite virtuálne id (xxx:)
+      if (builtins.has(spec) || builtins.has(toPackage(spec))) continue;
+      const name = toPackage(spec);
+      if (declared.has(name)) {
+        used.add(name);
+      } else if (!isTest && !missing.has(name)) {
+        const idx = txt.slice(0, m.index).split('\n').length;
+        missing.set(name, `${rel}:${idx}`);
+      }
+    }
+  }
+
+  for (const [name, loc] of missing) {
+    findings.push({ level: 'fail', message: `Importovaný, no v package.json nedeklarovaný balík: ${name}`, location: loc });
+  }
+  for (const dep of runtimeDeps) {
+    if (used.has(dep)) continue;
+    // Niektoré závislosti sa načítajú dynamicky cez premennú (napr. import(modName)).
+    // Ak sa presný názov vyskytne ako reťazcový literál, považujeme ju za použitú.
+    const literal = new RegExp(`['"\`]${dep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`);
+    if (scannedTexts.some((t) => literal.test(t))) continue;
+    findings.push({ level: 'warn', message: `Deklarovaná dependency sa nikde neimportuje: ${dep}` });
+  }
+
+  const fails = missing.size;
+  const warns = findings.length - fails;
+  return {
+    status: fails ? 'fail' : warns ? 'warn' : 'pass',
+    summary: `${used.size} balíkov použitých, ${fails} chýbajúcich, ${warns} nepoužitých`,
+    findings,
+    durationMs: Date.now() - start,
+  };
+}
+
 // ---------- register ----------
 const checks: Check[] = [
   { id: 'config', title: 'Konfigurácia a JSON', category: 'config', critical: true, run: checkConfig },
   { id: 'hygiene', title: 'Hygiena zdrojového kódu', category: 'hygiene', critical: true, run: checkHygiene },
+  { id: 'imports', title: 'Importy vs. deklarované závislosti', category: 'imports', critical: true, run: checkImports },
   { id: 'types', title: 'TypeScript (tsc --noEmit)', category: 'types', critical: true, run: checkTypes },
   { id: 'lint', title: 'ESLint', category: 'lint', critical: true, run: checkLint },
   { id: 'deps', title: 'Závislosti (npm ls / audit)', category: 'deps', critical: false, run: () => checkDeps(Boolean(values.fast)) },
