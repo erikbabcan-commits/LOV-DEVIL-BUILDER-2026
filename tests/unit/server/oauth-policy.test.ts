@@ -46,7 +46,7 @@ it('consumes OAuth state once through the actual router without a live provider'
   vi.stubEnv('GITHUB_CLIENT_SECRET', 'synthetic-client-secret');
   vi.stubEnv('GITHUB_CALLBACK_URL', 'http://localhost:5173/api/github/auth/callback');
   vi.stubEnv('GITHUB_ALLOWED_ORIGINS', 'http://localhost:5173');
-  const { githubRouter } = await import('../../../server/routes/github');
+  const { githubRouter } = await import('../../../server/routes/githubSecure');
   const start = await githubRouter.request('http://localhost/api/github/auth/start');
   expect(start.status).toBe(302);
   const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
@@ -60,8 +60,8 @@ it('consumes OAuth state once through the actual router without a live provider'
   const callback = `http://localhost/api/github/auth/callback?code=fixture&state=${state}`;
   const accepted = await githubRouter.request(callback, {headers: {Cookie: cookie}});
   expect(accepted.status).toBe(302);
-  expect(accepted.headers.get('location')).toBe('http://localhost:5173/?github_auth=success');
+  expect(accepted.headers.get('location')).toBe('http://localhost:5173/?github=connected');
   const replay = await githubRouter.request(callback, {headers: {Cookie: cookie}});
-  expect((await replay.json()).ok).toBe(false);
+  expect(replay.headers.get('location')).toBe('http://localhost:5173/?github=error');
   expect(upstream).toHaveBeenCalledTimes(2);
 });
