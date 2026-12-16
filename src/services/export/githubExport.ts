@@ -1,4 +1,5 @@
 import { apiUrl } from '../../lib/api';
+import { githubErrorMessage } from '../githubErrorMessages';
 
 /* M4.G: Real GitHub repository export
    
@@ -226,9 +227,10 @@ export async function exportToGitHub(
     const result = await response.json();
     
     if (!response.ok) {
+      const code = typeof result.error === 'string' ? result.error : undefined;
       return {
         ok: false,
-        error: result.error || 'GitHub export failed',
+        error: githubErrorMessage(code, code || 'GitHub export failed'),
         errorType: result.errorType || 'api',
       };
     }
