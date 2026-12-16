@@ -37,7 +37,7 @@ import { SandboxFileSchema } from './sandbox/builder';
 import { createSandboxExecutor, getSandboxExecutor, type SandboxExecutor } from './sandbox/executor';
 import { asSandboxError } from './sandbox/errors';
 import { MAX_INPUT_JSON_BYTES, validationFailure } from './sandbox/policy';
-import { allowedOrigins } from './security/oauthPolicy';
+import { allowedOrigins, isTrustedOrigin } from './security/oauthPolicy';
 import { githubRouter } from './routes/githubSecure';
 import { githubConnectRouter } from './routes/githubConnect';
 import { githubCloudRouter, isCloudGitHubRoute, type CloudGitHubWiring } from './routes/githubCloud';
@@ -160,7 +160,7 @@ export function createApp(
   const trustedOrigins = new Set([...allowedOrigins(), 'http://localhost:5173', 'http://127.0.0.1:5173']);
   app.use('*', async (c, next) => {
     const origin = c.req.header('Origin');
-    if (origin !== undefined && !trustedOrigins.has(origin)) return c.json({ error: 'origin_not_allowed' }, 403);
+    if (origin !== undefined && !isTrustedOrigin(origin, trustedOrigins)) return c.json({ error: 'origin_not_allowed' }, 403);
     /* TIC TAC P2 (split deploy / CSRF): the session is an ambient cookie (lov_token, SameSite=Lax) and
        CORS allows credentials for the trusted frontend origins. Besides the double-submit token, a
        state-changing request without Origin must not come from another site: an untrusted Referer
@@ -173,7 +173,7 @@ export function createApp(
       if (referer !== undefined) {
         let refOrigin: string | null = null;
         try { refOrigin = new URL(referer).origin; } catch { /* invalid Referer */ }
-        if (refOrigin === null || !trustedOrigins.has(refOrigin)) return c.json({ error: 'origin_not_allowed' }, 403);
+        if (refOrigin === null || !isTrustedOrigin(refOrigin, trustedOrigins)) return c.json({ error: 'origin_not_allowed' }, 403);
       }
     }
     return next();
@@ -182,7 +182,7 @@ export function createApp(
   app.use(
     '*',
     cors({
-      origin: (origin) => (trustedOrigins.has(origin) ? origin : undefined),
+      origin: (origin) => (isTrustedOrigin(origin, trustedOrigins) ? origin : undefined),
       allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'X-CSRF-Token', 'Authorization', 'Idempotency-Key'],
       exposeHeaders: ['Idempotent-Replay'],

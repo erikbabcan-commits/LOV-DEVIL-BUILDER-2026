@@ -77,11 +77,26 @@ export function selectGenerationRoute(providers: ProviderRegistry, input: Genera
   return { ...selected, entries: [selected.entries[0], ...selected.entries.slice(1).filter(entry => !isPremiumModel(entry.id))] };
 }
 
+function isExternalCatalogModel(id: string): boolean {
+  return /^(google|openai|anthropic|mistral)\//i.test(id) || /^(codestral|mistral)-/i.test(id);
+}
+
 function selectUngated(providers: ProviderRegistry, input: GenerationRouteInput): GenerationRoute {
-  const current = providers.route(input.modelId, input.allowFallback, input.fallbackIds);
+  let current: ModelEntry[];
+  let resolvedModelId = input.modelId;
+  try {
+    current = providers.route(input.modelId, input.allowFallback, input.fallbackIds);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'invalid_model' && input.modelId !== undefined && isExternalCatalogModel(input.modelId) && !isPremiumModel(input.modelId)) {
+      current = providers.route(undefined, input.allowFallback, input.fallbackIds);
+      resolvedModelId = current[0]?.id;
+    } else {
+      throw err;
+    }
+  }
   if (!input.smartRouter) return { entries: current, decision: null };
   if (input.modelId !== undefined) {
-    return { entries: current, decision: { model: input.modelId, reason: 'explicit_user_choice' } };
+    return { entries: current, decision: { model: resolvedModelId ?? current[0].id, reason: 'explicit_user_choice' } };
   }
 
   const available = providers.ids();
