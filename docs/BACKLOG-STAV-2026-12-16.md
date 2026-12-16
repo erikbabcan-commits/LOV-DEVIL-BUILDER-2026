@@ -2,8 +2,8 @@
 
 **Dátum aktualizácie:** 16. december 2026, ~02:00 CET
 **Integračná základňa:** `main` @ `c84e54b` (squash #96)
-**Lokálne brány (overené na `c1cdf77`, vetva #89):** lint 0 warningov · `tsc` exit 0 · build OK · testy 1922 prešlo / 0 zlyhalo (s `PROJECTS_PG_E2E=1`, PostgreSQL 127.0.0.1:5544)
-**GitHub Actions:** NEBEŽIA. Príčina: účet je zamknutý kvôli fakturácii (`The job was not started because your account is locked due to a billing issue.`, annotácia check-runu `153059510340`, run `49689574422`, PR #89). Nie je to len vypnuté Actions v Settings.
+**Zdroj pravdy (brány):** lokálne — lint 0 warningov · `tsc` exit 0 · build OK · `npm test` 1921 prešlo / 0 zlyhalo / 35 preskočených (s `PROJECTS_PG_E2E=1`, PostgreSQL 127.0.0.1:5544). Overené na `c1cdf77` (vetva #89).
+**GitHub CI:** NEPOUŽÍVA SA. GitHub Actions sú mimo plánu (účet nemá predplatné). Checky na GitHube (červené alebo `unstable`) nie sú brána ani blocker. Merge rozhodujú lokálne zelené brány a výslovný pokyn vlastníka („zlúč #…“).
 
 ---
 
@@ -28,8 +28,8 @@
 ### C. PWA, SEO a diagnostika
 - `public/manifest.webmanifest`, `favicon.svg`, `robots.txt`, `sw.js`, ikony, `.well-known/assetlinks.json` (placeholder fingerprintu, #88).
 - Test `tests/unit/csrf-and-pwa.test.ts` overuje meta značky.
-- `npm run diagnose` s vrstvou `imports` (#90, #92). Používa ju CI krok `diagnose --only config,hygiene,imports,deps --fast`.
-- CI trigger: `push` + `pull_request` na `main` + `workflow_dispatch` (#94, `fef3b43`). Súbor je v poriadku, runy nebežia kvôli fakturácii.
+- `npm run diagnose` s vrstvou `imports` (#90, #92). Lokálne spúšťanie: `npm run diagnose`.
+- Workflow súbor `.github/workflows/ci.yml` (trigger z #94, `fef3b43`) zostáva v repo, ale GitHub Actions sa nepoužívajú. Nie je to otvorený bod.
 
 ### D. Zlúčené PR (15.–16. 12. 2026)
 
@@ -38,33 +38,38 @@
 | #88 | lint, GitHub typy, PWA/TWA, regresné testy, deploy drift | `d0cd9bb` |
 | #90 | diagnostika viacerých vrstiev | `0a43e14` |
 | #91 | import GitHub repo do editora (konflikt vyriešený) | `2f51962` |
-| #92 | diagnostika v CI, imports, oprava patchov | `6c36472` |
+| #92 | diagnostika, imports, oprava patchov | `6c36472` |
 | #93 | odstránenie `deploy/archive/` | `02beeb2` |
-| #94 | CI trigger push/PR | `fef3b43` |
+| #94 | workflow trigger push/PR (bez ďalšieho významu, CI nebeží) | `fef3b43` |
 | #96 | odstránenie nášho Vercel hostingu | `c84e54b` |
 
 Zatvorené bez zlúčenia: #80 (nahradené #91), #95 (nahradené #96).
 
 ---
 
-## 2. BLOKERY A OTVORENÉ BODY
+## 2. OTVORENÉ BODY
 
-### P0 — Fakturácia účtu blokuje CI
-- Vlastník: **GitHub Settings → Billing** (účet, nie repo). Po vyriešení napíš agentovi „hotovo“; overí sa nový run na `c84e54b` a potom sa spustí `workflow_dispatch` na `main` až na druhé „áno“.
-- Stuck run `49563142611` (`claude/lov-builder-unified`, `queued`, `jobs: []`): API ho nedá zrušiť (409 „has not been queued yet“). Zrušiť treba v UI: Actions → run → Cancel workflow.
-- Po prvom zelenom/červenom runi sa môže ukázať, že CI (Playwright legacy a React E2E) sa líši od lokálnych brán. Bude to nový ticket, nie dôkaz, že #94 zlyhalo.
+### P0 — Lokálne brány ako jediný zdroj pravdy
+- Každý merge a push musí mať lokálne zelené: `npm run lint` (0 warningov), `npx tsc --noEmit`, `npm run build`, `PROJECTS_PG_E2E=1 PROJECTS_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5544/lov_test npm test` (1921 prešlo / 0 zlyhalo / 35 preskočených).
+- Ak sa niečo ukáže len na GitHube, neblokuje to merge. Nerieši sa billingom ani Actions nastaveniami.
 
-### P1 — PR #89 (draft)
+### P1 — PR #97 (draft, docs)
+- `docs: backlog status 16 Dec 2026` — len tento dokument a archívny odkaz v `docs/BACKLOG-STAV-2026-11-20.md`.
+- Stav: draft, nezlúčené. Zlúčiť až na pokyn „zlúč #97“. Checky na GitHube sa ignorujú (mimo plánu).
+
+### P1 — PR #89 (draft, UI)
 - `fix(ui): ConnectionPanel apiUrl + distinct repo list errors`
-- Stav: head `c1cdf77`, base `c84e54b`, ahead 2 / behind 0, `mergeable_state: unstable` (dôvod: check `test` čaká na billing, nie na kód).
+- Stav: head `c1cdf77`, base `c84e54b`, ahead 2 / behind 0. Lokálne brány zelené.
 - Pridanie `main` cez merge namiesto rebase, lebo rebase by vyžadoval force-push, ktorý pravidlá zakazujú.
 - Ostáva draft. Zlúčiť až na pokyn „zlúč #89“.
 
-### P1 — Vetvy (mazanie v GitHube UI; proxy DELETE blokuje)
+### P1 — Vetvy (mazanie v GitHube UI; proxy DELETE blokuje, UI úklid bez väzby na CI)
 Zlúčené alebo zatvorené, kandidáti na zmazanie:
-`claude/ci-push-pr-trigger`, `claude/remove-vercel-main`, `claude/remove-deploy-archive`, `claude/github-pull-to-editor-resolved`, `claude/ci-diagnose-1797365525`, `claude/sleepy-mendel-dt2xvv` (#90), `claude/remove-vercel-json` (#95, zatvorený), `feat/github-pull-to-editor` (#80, zatvorený), `claude/lov-builder-unified` (#88; až po zrušení runu `49563142611`).
+`claude/ci-push-pr-trigger`, `claude/remove-vercel-main`, `claude/remove-deploy-archive`, `claude/github-pull-to-editor-resolved`, `claude/ci-diagnose-1797365525`, `claude/sleepy-mendel-dt2xvv` (#90), `claude/remove-vercel-json` (#95, zatvorený), `feat/github-pull-to-editor` (#80, zatvorený), `claude/lov-builder-unified` (#88).
 
-**Nemazať:** `main`, `claude/connection-panel-errors` (#89), všetky `codex/*`.
+Stuck run `49563142611` (`claude/lov-builder-unified`, `queued`, bez jobov): voliteľný úklid v UI (Actions → run → Cancel workflow). Nesúvisí s lokálnymi bránami ani s merge.
+
+**Nemazať:** `main`, `claude/connection-panel-errors` (#89), `claude/backlog-2026-12-16` (#97), všetky `codex/*`.
 
 ### P2 — Rozhodnutia
 
@@ -74,7 +79,7 @@ Zlúčené alebo zatvorené, kandidáti na zmazanie:
 | OAuth scope a affiliation | `public_repo` + `owner` v živej ceste; legacy `server/routes/github.ts` má `repo` a nie je mountovaný |
 | Identifikátor modelu v histórii (`6c36472`, `dc07fd3`) | nahlásené; história sa neprepisuje |
 
-### P2 — Čistenie kódu (odložené, kým CI nebeží)
+### P2 — Čistenie kódu (len na pokyn)
 - `server/routes/github.ts`: nie je mountovaný, ale používa ho test „consumes OAuth state once“ v `tests/unit/server/oauth-policy.test.ts` (dynamický import). Postup: prepísať test na `githubSecure`, až potom zmazať súbor.
 - Spoločný error-mapper pre `githubConnect` a `githubExport`: iba návrh.
 
@@ -88,17 +93,19 @@ Zlúčené alebo zatvorené, kandidáti na zmazanie:
 | SEO a PWA: chýba `public/`, OG, manifest | hotové (#88) |
 | Race na slotoch jobov (`FOR UPDATE`) | v kóde (`jobs.ts`) |
 | CSRF split-deploy | v kóde a v testoch |
-| Vlna 4 / merge vĺn 2 a 3 | zastarané: práca je na `main`; nový fokus je CI a #89 |
+| Vlna 4 / merge vĺn 2 a 3 | zastarané: práca je na `main`; nový fokus je #89 a čistenie |
+| CI na GitHub Actions | mimo plánu; brány sú lokálne |
 
 ---
 
-## 4. ĎALŠÍ KROK (PORADIE)
+## 4. ĎALŠÍ KROK (LEN NA POKYN VLASTNÍKA)
 
-1. **Vlastník:** vyriešiť fakturáciu účtu (Settings → Billing), potom napísať „hotovo“.
-2. **Agent:** overiť nový run na `c84e54b`; zrušiť `49563142611` (alebo ho zrušíš v UI).
-3. **Agent:** #89 je hotový na vetve, čaká na CI a na tvoje „zlúč #89“.
-4. **Vlastník:** zmazať leftover vetvy v GitHube UI.
-5. Až potom: draft PR pre cleanup `github.ts` a error-mapper, ak to schváliš.
+1. „zlúč #97“ — merge docs PR (po lokálnom greene).
+2. „zlúč #89“ — merge UI PR (po lokálnom greene).
+3. „áno“ — draft PR pre cleanup `github.ts` a error-mapper.
+4. Vlastník: zmazať leftover vetvy v GitHube UI (zoznam vyššie).
+
+Agent nič nemerguje ani nepushuje bez týchto pokynov.
 
 ---
 
