@@ -1,3 +1,5 @@
+> **Archív.** Aktuálny stav je v [BACKLOG-STAV-2026-12-16.md](BACKLOG-STAV-2026-12-16.md). Tento súbor je snímka z 20. 11. 2026.
+
 # 📋 LOV-DEVIL BUILDER 2026 — AKTUÁLNY STAV BACKLOGU & SPRINTU
 **Dátum a čas aktualizácie:** 20. november 2026, 19:46 CET  
 **Integračná základňa:** `feat/issue-75-production-vercel` | Vlna 3 `5395459` | Opravy Vlny 2 `5d106f6`  
