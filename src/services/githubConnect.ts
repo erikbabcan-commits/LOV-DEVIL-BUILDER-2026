@@ -12,6 +12,7 @@ import {
   GitHubExportReview,
   type GitHubExportError,
 } from '../../shared/githubExportProtocol';
+import { githubErrorMessage } from './githubErrorMessages';
 
 /* Unified GitHub connector client.
  *
@@ -93,26 +94,7 @@ async function bridgeRequest<T>(
   if (!response.ok) {
     const error = (data as { error?: unknown }).error;
     const code = typeof error === 'string' ? error : 'unavailable';
-    const messages: Record<string, string> = {
-      cloud_identity_required: 'Prihlás sa znova a zopakuj prepojenie.',
-      github_nonce_required: 'Prepojenie vypršalo alebo patrí inému účtu. Začni znova.',
-      github_route_unavailable: 'GitHub konektor nie je na tomto serveri zapnutý.',
-      github_connection_unavailable: 'GitHub bridge momentálne neodpovedá. Skús to znova.',
-      github_connection_failed: 'GitHub bridge zlyhal. Skús to znova.',
-      origin_not_allowed: 'Požiadavka mimo povoleného pôvodu.',
-      json_required: 'Neplatný formát požiadavky.',
-      github_not_connected: 'Najprv pripoj GitHub.',
-      github_export_not_configured: 'GitHub export nie je nakonfigurovaný.',
-      project_not_found: 'Projekt sa na serveri nenašiel. Ulož ho najprv.',
-      snapshot_not_found: 'Vybraná verzia projektu sa nenašla.',
-      invalid_sources: 'Vybraná verzia nemá bezpečné exportovateľné súbory.',
-      public_confirmation_required: 'Export vyžaduje potvrdenie verejného repozitára.',
-      export_request_conflict: 'Tento názov alebo pokus je už rezervovaný. Skús iný názov.',
-      export_expired: 'Kontrola exportu vypršala. Začni nový export.',
-      repository_exists: 'Repozitár s týmto názvom už existuje na tvojom GitHube.',
-      github_write_failed: 'Zápis na GitHub zlyhal. Skús to znova.',
-    };
-    throw new GitHubConnectError(code, messages[code] ?? 'GitHub prepojenie momentálne nie je dostupné. Skús to znova.');
+    throw new GitHubConnectError(code, githubErrorMessage(code));
   }
   return data as T;
 }
