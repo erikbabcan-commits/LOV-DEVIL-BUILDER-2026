@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 
+declare global {
+  interface Window {
+    __forgeStore: typeof import('../../src/stores/useAppStore').useStore;
+  }
+}
+
 const STANDALONE_URL = 'http://127.0.0.1:4180';
+const APP_URL = process.env.E2E_APP_URL ?? 'http://localhost:5174';
 let tempDir = '';
 let viteProcess: ChildProcess | undefined;
 
@@ -28,8 +35,9 @@ test.beforeAll(async () => {
     await mkdir(resolve(target, '..'), { recursive: true });
     await writeFile(target, file.content);
   }
+  await writeFile(join(tempDir, 'vite.config.mjs'), `export default { cacheDir: ${JSON.stringify(join(tempDir, '.vite-cache'))} };\n`);
   await symlink(resolve('node_modules'), join(tempDir, 'node_modules'), 'dir');
-  viteProcess = spawn(process.execPath, [resolve('node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '4180', '--strictPort'], {
+  viteProcess = spawn(process.execPath, [resolve('node_modules/vite/bin/vite.js'), '--config', join(tempDir, 'vite.config.mjs'), '--host', '127.0.0.1', '--port', '4180', '--strictPort'], {
     cwd: tempDir,
     stdio: 'ignore',
   });
@@ -136,4 +144,95 @@ test('TaskLab J: mobile layout and keyboard-only dialog behavior', async ({ page
   const overflow = await page.locator('.tasklab').evaluate(el => el.scrollWidth <= document.documentElement.clientWidth);
   expect(overflow).toBe(true);
   await page.screenshot({ path: 'tests/e2e/test-results/tasklab-mobile.png', fullPage: true });
+});
+
+test('TaskLab keeps CRUD usable and reports that blocked browser storage is temporary', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('Storage is blocked for this test', 'SecurityError'); },
+    });
+  });
+  await page.goto(STANDALONE_URL);
+  await expect(page.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+
+  await page.getByRole('button', { name: 'Odstrániť ukážky' }).click();
+  await page.getByRole('button', { name: '+ Nová úloha' }).click();
+  await page.getByLabel('Názov *').fill('Dočasná úloha');
+  await page.getByRole('button', { name: 'Vytvoriť úlohu' }).click();
+  await expect(page.getByRole('heading', { name: 'Dočasná úloha' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+
+  await page.getByRole('button', { name: 'Upraviť' }).click();
+  await page.getByLabel('Názov *').fill('Dočasne upravená');
+  await page.getByRole('button', { name: 'Uložiť zmeny' }).click();
+  await page.getByRole('button', { name: 'Označiť ako dokončenú: Dočasne upravená' }).click();
+  await page.getByLabel('Stav').selectOption('Dokončená');
+  await expect(page.getByRole('heading', { name: 'Dočasne upravená' })).toBeVisible();
+  await page.getByRole('button', { name: 'Vymazať', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Vymazať', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Zoznam je prázdny' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+  await expect(page.getByRole('heading', { name: 'Dočasne upravená' })).toHaveCount(0);
+});
+
+test('TaskLab warns when storage reads succeed but writes fail', async ({ page }) => {
+  await page.addInitScript(() => {
+    const storage = window.localStorage;
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: storage.getItem.bind(storage),
+        setItem() { throw new DOMException('Storage quota exceeded', 'QuotaExceededError'); },
+      },
+    });
+  });
+  await page.goto(STANDALONE_URL);
+  await expect(page.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+
+  await page.getByRole('button', { name: 'Odstrániť ukážky' }).click();
+  await page.getByRole('button', { name: '+ Nová úloha' }).click();
+  await page.getByLabel('Názov *').fill('Neuložená úloha');
+  await page.getByRole('button', { name: 'Vytvoriť úlohu' }).click();
+  await expect(page.getByRole('heading', { name: 'Neuložená úloha' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Neuložená úloha' })).toHaveCount(0);
+});
+
+test('TaskLab builder preview reports sandbox storage restriction without crashing', async ({ page }) => {
+  const template = getBlueprint('tasklab');
+  if (!template) throw new Error('TaskLab blueprint is missing');
+  await page.goto(APP_URL);
+  await expect(page.locator('#homeInput')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean(window.__forgeStore))).toBe(true);
+  await page.evaluate(template => {
+    const store = window.__forgeStore;
+    store.getState().newProject();
+    store.getState().stageTemplate(template);
+    store.getState().approveStagedRun();
+  }, template);
+  await page.getByRole('button', { name: 'Spustiť náhľad' }).click();
+
+  const frame = page.frameLocator('#previewFrame');
+  await expect(frame.getByRole('heading', { name: 'Moje úlohy' })).toBeVisible({ timeout: 30_000 });
+  await expect(frame.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
+  await expect(page.getByRole('alert', { name: 'Zistená runtime chyba v náhľade' })).toHaveCount(0);
+
+  await frame.getByRole('button', { name: 'Odstrániť ukážky' }).click();
+  await frame.getByRole('button', { name: '+ Nová úloha' }).click();
+  await frame.getByLabel('Názov *').fill('Sandboxová úloha');
+  await frame.getByRole('button', { name: 'Vytvoriť úlohu' }).click();
+  await expect(frame.getByRole('heading', { name: 'Sandboxová úloha' })).toBeVisible();
+  await expect(frame.getByRole('status', { name: 'Upozornenie o ukladaní' }))
+    .toContainText('zmeny sa nemusia zachovať');
 });
