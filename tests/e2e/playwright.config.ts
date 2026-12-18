@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { existsSync } from 'node:fs';
+
+const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 export default defineConfig({
   testDir: '.',
@@ -7,7 +10,13 @@ export default defineConfig({
   retries: 0,
   reporter: [['line'], ['list']],
   outputDir: 'test-results',
-  use: { headless: true, screenshot: 'only-on-failure', trace: 'retain-on-failure', viewport: { width: 1280, height: 800 } },
+  use: {
+    headless: true,
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
+    viewport: { width: 1280, height: 800 },
+    launchOptions: existsSync(macChrome) ? { executablePath: macChrome } : undefined,
+  },
   webServer: [
     {
       /* M2.1: reálny Hono server s MOCK providerom (deterministický, cez reálne HTTP/SSE) */
